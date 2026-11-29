@@ -77,6 +77,11 @@ export enum StorageKeys {
   ORGANIZATION_CONFIG_HASH = 'organizationConfigHash',
 
   LLM_ALTERNATIVES = 'llmAlternatives',
+  /**
+   * When to ask /v1.0/rephrase (LLMRephraseMode), from /v2.0/features
+   * `llm.mode`. Missing from an API that predates it: `on_open`.
+   */
+  LLM_REPHRASE_MODE = 'llmRephraseMode',
   /** The user's own "ask before checking a field" choice (a boolean). */
   CONFIRM_BEFORE_CHECKING = 'confirmBeforeChecking',
   /** The organisation's `confirm_before_checking`, `{value, status}`. */

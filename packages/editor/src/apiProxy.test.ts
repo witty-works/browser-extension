@@ -296,6 +296,20 @@ describe('proxyApiRequest', () => {
     ]);
   });
 
+  it('gets the deployment features with the credentials', async () => {
+    await proxyApiRequest({type: MessageTypes.API_REQUEST, kind: 'features'});
+
+    expect(sent).toEqual([
+      {
+        url: `${API}v2.0/features`,
+        method: 'GET',
+        authorization: 'Bearer access-1',
+        xKey: undefined,
+        body: undefined,
+      },
+    ]);
+  });
+
   it('puts an encoded ignore term to the dashboard', async () => {
     apiAnswer = () => new Response(null, {status: 204});
 
@@ -354,6 +368,7 @@ describe('API request messages', () => {
   it('accepts the known requests', () => {
     expect(isWittyMessage(message(check))).toBe(true);
     expect(isWittyMessage(message({kind: 'auth'}))).toBe(true);
+    expect(isWittyMessage(message({kind: 'features'}))).toBe(true);
     expect(
       isWittyMessage(message({kind: 'rephrase', body: {sentence: 'x'}}))
     ).toBe(true);
@@ -385,14 +400,20 @@ describe('API request messages', () => {
     ).toBe(true);
     expect(isWittyMessage({type: MessageTypes.API_CANCEL})).toBe(false);
     expect(
-      isWittyMessage({type: MessageTypes.API_CANCEL, requestId: 'x'.repeat(65)})
+      isWittyMessage({
+        type: MessageTypes.API_CANCEL,
+        requestId: 'x'.repeat(65),
+      })
     ).toBe(false);
   });
 });
 
 describe('cancelling a request', () => {
   const tab = {tab: {id: 1}, frameId: 0} as browser.Runtime.MessageSender;
-  const otherTab = {tab: {id: 2}, frameId: 0} as browser.Runtime.MessageSender;
+  const otherTab = {
+    tab: {id: 2},
+    frameId: 0,
+  } as browser.Runtime.MessageSender;
   const request: ApiRequestMessage = {
     type: MessageTypes.API_REQUEST,
     ...check,

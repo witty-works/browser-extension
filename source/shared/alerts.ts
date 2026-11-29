@@ -24,31 +24,150 @@ export const generateAlertId = (
 /** The alternative the popover offers for "remove the flagged text". */
 export const REMOVE_ALTERNATIVE = ' ';
 
-export interface ResolvedAlternative {
-  /** Replacement text. */
+/**
+ * Whether an alternative fits its sentence, from /v2.4/check: as it is
+ * (`fits`), once `edit` is applied (`edit`), or only after a rewrite by the
+ * LLM (`rewrite`). Absent where the API did not check it.
+ */
+export type SentenceFit = 'fits' | 'edit' | 'rewrite';
+
+/** The change to the checked text for an alternative (UTF-16 offsets). */
+export interface AlternativeEdit {
+  start: number;
+  end: number;
   text: string;
-  /**
-   * What it replaces: the flagged text, or — for an LLM rewrite — the whole
-   * sentence around it.
-   */
-  scope: 'alert' | 'sentence';
 }
+
+interface FittingAlternative {
+  text: string;
+  remove?: boolean;
+  sentence_fit?: SentenceFit;
+  edit?: AlternativeEdit;
+}
+
+/** What `resolveAlternative` needs of the alert an alternative belongs to. */
+interface EditableAlert {
+  absOffset: number;
+  data: {
+    fullSentence: {raw: string; range: readonly [number, number]};
+    alternatives: FittingAlternative[];
+  };
+}
+
+export type ResolvedAlternative =
+  | {
+      /** Replacement text. */
+      text: string;
+      /**
+       * What it replaces: the flagged text, or — for an LLM rewrite — the
+       * whole sentence around it.
+       */
+      scope: 'alert' | 'sentence';
+    }
+  | {
+      text: string;
+      /** The edit's range, which reaches past the flagged text. */
+      scope: 'edit';
+      /** Start and end, relative to the start of the flagged text. */
+      from: number;
+      to: number;
+      /** The checked text in that range, to make sure it is still there. */
+      original: string;
+    };
 
 /**
  * What applying `alternative` means: the removal marker deletes the flagged
- * text, `((…))` placeholders become `[…]`, and when the LLM rewrote the
- * sentence for this alternative the rewrite replaces the whole sentence.
+ * text, `((…))` placeholders become `[…]`; an alternative the API repaired
+ * the sentence for replaces the range of its `edit`, and when the LLM
+ * rewrote the sentence for this alternative the rewrite replaces the whole
+ * sentence.
  */
 export const resolveAlternative = (
   alternative: string,
-  llmResults?: Map<string, string> | null
+  llmResults?: Map<string, string> | null,
+  alert?: EditableAlert
 ): ResolvedAlternative => {
   if (alternative === REMOVE_ALTERNATIVE) {
     return {text: '', scope: 'alert'};
   }
 
+  const edited = alert && editFor(alternative, alert);
+  if (edited) return edited;
+
   const text = alternative.replace(/\(\(/g, '[').replace(/\)\)/g, ']');
   const rewrite = llmResults?.get(text);
 
   return rewrite ? {text: rewrite, scope: 'sentence'} : {text, scope: 'alert'};
+};
+
+/** The `edit` scope for `alternative`, when its edit lies in its sentence. */
+const editFor = (
+  alternative: string,
+  alert: EditableAlert
+): ResolvedAlternative | null => {
+  const found = alert.data.alternatives.find(
+    (candidate) => candidate.text === alternative
+  );
+  const edit = found?.sentence_fit === 'edit' ? found.edit : undefined;
+  if (!edit) return null;
+
+  const sentence = alert.data.fullSentence;
+  const sentenceStart = sentence.range[0];
+  if (
+    edit.start < sentenceStart ||
+    edit.end > sentenceStart + sentence.raw.length ||
+    edit.start > alert.absOffset
+  ) {
+    return null;
+  }
+
+  return {
+    text: edit.text,
+    scope: 'edit',
+    from: edit.start - alert.absOffset,
+    to: edit.end - alert.absOffset,
+    original: sentence.raw.slice(
+      edit.start - sentenceStart,
+      edit.end - sentenceStart
+    ),
+  };
+};
+
+/**
+ * Whether picking `alternative` needs an LLM rewrite of the sentence: the
+ * API says so, or it did not check it. A removal never does.
+ */
+export const needsRewrite = (alternative: FittingAlternative): boolean =>
+  !alternative.remove &&
+  alternative.sentence_fit !== 'fits' &&
+  alternative.sentence_fit !== 'edit';
+
+/** When a client asks /v1.0/rephrase, from /v2.0/features (`llm.mode`). */
+export type LLMRephraseMode = 'on_demand' | 'on_open' | 'never';
+
+/**
+ * Whether to ask the LLM when the user turns to `alternative` (hover,
+ * focus): in `on_demand` mode, for one that needs a rewrite. `on_open` asked
+ * already when the popover opened.
+ */
+export const llmRequestOnHover = (
+  mode: LLMRephraseMode | string,
+  alternative: FittingAlternative
+): boolean => mode === 'on_demand' && needsRewrite(alternative);
+
+/**
+ * Whether to ask the LLM as soon as a popover opens. `on_open` does so for
+ * any alternative that needs a rewrite; `on_demand` only when no alternative
+ * fits, since otherwise the user most likely takes one that does, and asks
+ * when the user turns to one that needs a rewrite (llmRequestOnHover).
+ */
+export const llmRequestOnOpen = (
+  mode: LLMRephraseMode | string,
+  alternatives: FittingAlternative[]
+): boolean => {
+  const offered = alternatives.filter((alternative) => !alternative.remove);
+  if (!offered.some(needsRewrite)) return false;
+  if (mode === 'on_open') return true;
+  if (mode === 'on_demand') return offered.every(needsRewrite);
+  return false;
 };

@@ -38,6 +38,11 @@ import {
 
 import {renderCuratedHtml} from './curatedHtml';
 import {computeDiff} from '../../shared/diff';
+import {
+  type LLMRephraseMode,
+  needsRewrite,
+  resolveAlternative,
+} from '../../shared/alerts';
 import type {LLMAlternativesCacheValue} from '../../shared/ApiServices/llmAlternativesService';
 
 export interface PopoverData {
@@ -72,6 +77,11 @@ interface PopoverProps {
   /** Whether AI suggestions are enabled (host-provided configuration). */
   llmAlternativesEnabled: boolean;
   /**
+   * When to ask the LLM for rewrites, from /v2.0/features. Hosts that do
+   * not pass it keep asking when the popover opens.
+   */
+  llmRephraseMode?: LLMRephraseMode;
+  /**
    * Whether a dashboard exists to persist ignores to; without one the
    * 'ignore permanently' control is hidden (API-key mode has no dashboard).
    */
@@ -98,6 +108,7 @@ const HighlightPopover: React.FC<PopoverProps> = ({
   getLLMSuggestions,
   focusOnOpen,
   llmAlternativesEnabled,
+  llmRephraseMode = 'on_open',
   dashboardAvailable,
   ignoreTermPermanently,
   onAlternativeAccepted,
@@ -135,6 +146,7 @@ const HighlightPopover: React.FC<PopoverProps> = ({
     setLLMSuggestionsRequest,
     getLLMSuggestions,
     llmAlternativesEnabled,
+    llmRephraseMode,
     ignoreTermPermanently,
     onAlternativeAccepted,
     popoverHasFocus: () => containsFocus(refs.floating.current),
@@ -376,10 +388,32 @@ const HighlightPopover: React.FC<PopoverProps> = ({
       ? previewId(index)
       : undefined;
 
+  /**
+   * Whether picking `alternative` rewrites the sentence with the LLM, which
+   * the button then says: it costs a round trip, unlike the others.
+   */
+  const marksRewrite = (alternative: IAlternatives): boolean =>
+    llmAlternativesEnabled &&
+    llmRephraseMode !== 'never' &&
+    !!alternative.sentence_fit &&
+    needsRewrite(alternative);
+
   const renderExplanation = (alternative: IAlternatives) => {
     let rephrasing = llmAlternativesResponse?.data?.results?.get(
       alternative.text
     );
+
+    // The rules' edit of the sentence, where the API made one.
+    const resolved = resolveAlternative(alternative.text, null, data.alert);
+    if (resolved.scope === 'edit') {
+      const sentence = data.alert.data.fullSentence;
+      const from = data.alert.absOffset + resolved.from - sentence.range[0];
+      const to = data.alert.absOffset + resolved.to - sentence.range[0];
+      rephrasing =
+        sentence.raw.substring(0, from) +
+        resolved.text +
+        sentence.raw.substring(to);
+    }
 
     if (!rephrasing) {
       const offset =
@@ -771,10 +805,26 @@ const HighlightPopover: React.FC<PopoverProps> = ({
                       }
                       onKeyDown={alternativeKeyDown(alternative.text)}
                       aria-describedby={previewIdFor(index)}
-                      aria-label={alternative.text}
-                      title={alternative.text}
+                      aria-label={
+                        marksRewrite(alternative)
+                          ? `${alternative.text}, ${t('rewritesSentence')}`
+                          : alternative.text
+                      }
+                      title={
+                        marksRewrite(alternative)
+                          ? `${alternative.text} (${t('rewritesSentence')})`
+                          : alternative.text
+                      }
                     >
                       {renderAlternative(alternative)}
+                      {marksRewrite(alternative) && (
+                        <span
+                          className='witty-works-ext-rewrite-marker'
+                          aria-hidden='true'
+                        >
+                          {' ✨'}
+                        </span>
+                      )}
                     </button>
                     {alternative && alternative.context && (
                       <div

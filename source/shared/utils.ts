@@ -593,6 +593,23 @@ export const updateConfig = (response: IAuthResponse, force = false) => {
 };
 
 /**
+ * Store when to ask the LLM for rewrites (`llm.mode` of `/v2.0/features`).
+ * An API without the field, or one that does not answer, keeps today's
+ * behaviour: ask when the popover opens.
+ */
+const storeRephraseMode = async (): Promise<void> => {
+  const response = await backgroundApiRequest({kind: 'features'});
+  const mode = response.ok
+    ? (response.data as {features?: {llm?: {mode?: unknown}}})?.features?.llm
+        ?.mode
+    : undefined;
+  storeInLocalStorage(
+    StorageKeys.LLM_REPHRASE_MODE,
+    mode === 'on_demand' || mode === 'never' ? mode : 'on_open'
+  );
+};
+
+/**
  * Ask `/v2.0/auth` until it answers. Until an answer arrives,
  * ask-before-checking is pending and nothing is checked, so an outage is
  * retried; a refused credential is not. Another context's answer, or a
@@ -604,6 +621,7 @@ const askForConfig = async (signedIn: boolean): Promise<void> => {
     if (response.ok) {
       updateConfig(response.data as IAuthResponse, true);
       storeInLocalStorage(StorageKeys.CHECK_ENDPOINT_SUCCESS, true);
+      await storeRephraseMode();
       return;
     }
     storeInLocalStorage(StorageKeys.CHECK_ENDPOINT_SUCCESS, false);

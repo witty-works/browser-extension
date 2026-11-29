@@ -100,6 +100,53 @@ const ALERTS = [
   },
 ];
 
+/**
+ * A German sentence whose alternatives say whether they fit it
+ * (`sentence_fit`), as /v2.4/check does: "Fachkraft" fits once the article
+ * and adjective change (its `edit`), the pair needs an LLM rewrite, and
+ * "Fachperson" stands for one that fits as it is.
+ */
+const GERMAN_TEXT = 'Wir suchen einen erfahrenen Fachmann.';
+//                   0123456789012345678901234567890123456
+const GERMAN_ALERTS = [
+  {
+    text: 'Fachmann',
+    start: 28,
+    end: 36,
+    category: 'gendered',
+    subcategory: 'gendered_nouns',
+    gravity: 2,
+    label: 'Gendered language',
+    alternatives: [
+      {
+        text: 'Fachkraft',
+        remove: false,
+        inspiration: false,
+        context: '',
+        url: '',
+        sentence_fit: 'edit',
+        edit: { start: 11, end: 36, text: 'eine erfahrene Fachkraft' },
+      },
+      {
+        text: 'Fachfrau*Fachmann',
+        remove: false,
+        inspiration: false,
+        context: '',
+        url: '',
+        sentence_fit: 'rewrite',
+      },
+      {
+        text: 'Fachperson',
+        remove: false,
+        inspiration: false,
+        context: '',
+        url: '',
+        sentence_fit: 'fits',
+      },
+    ],
+  },
+];
+
 const buildCheckResult = (alert, index) => ({
   text: alert.text,
   text_id: `fixture-${index}`,
@@ -154,11 +201,13 @@ const authResponse = () => ({
  * yet would place highlights at nonsense coordinates.
  */
 const checkResponse = (text) => ({
-  results: ALERTS.filter(
-    (alert) =>
-      alert.end <= text.length &&
-      text.slice(alert.start, alert.end) === alert.text
-  ).map(buildCheckResult),
+  results: [...ALERTS, ...GERMAN_ALERTS]
+    .filter(
+      (alert) =>
+        alert.end <= text.length &&
+        text.slice(alert.start, alert.end) === alert.text
+    )
+    .map(buildCheckResult),
   language: 'en',
   limit_reached: false,
   config_changed: false,
@@ -252,6 +301,15 @@ const CONFIG_OPTIONS = {
   },
 };
 
+/** `GET /v2.0/features`: an LLM, asked only when an alternative needs it. */
+const FEATURES = {
+  features: {
+    llm: { available: true, allowed: true, mode: 'on_demand' },
+    spelling_grammar: { available: false },
+    languages: { available: true, values: ['de', 'en', 'fr'] },
+  },
+};
+
 /**
  * Intercept every NLP API call the extension makes, regardless of which
  * BASE_URLS entry the build points at — matching on pathname rather than host
@@ -306,6 +364,16 @@ const mockNlpApi = async (context) => {
       })
   );
 
+  await context.route(
+    (url) => url.pathname.endsWith('/v2.0/features'),
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(FEATURES),
+      })
+  );
+
   // The rephrase endpoint is behind a feature flag and unused by these tests,
   // but leaving it unrouted would let a request escape to a real host.
   await context.route(
@@ -339,6 +407,7 @@ const mockApiResponse = (pathname, requestBody = '') => {
   if (pathname.endsWith('/v2.0/categories')) return CATEGORIES;
   if (pathname.endsWith('/v2.0/config-options')) return CONFIG_OPTIONS;
   if (pathname.endsWith('/v1.0/rephrase')) return { sentence: '', results: {} };
+  if (pathname.endsWith('/v2.0/features')) return FEATURES;
   return null;
 };
 
@@ -371,6 +440,8 @@ module.exports = {
   CONFIG_OPTIONS,
   SAMPLE_TEXT,
   ALERTS,
+  GERMAN_TEXT,
+  FEATURES,
   authResponse,
   buildCheckResult,
   checkResponse,
