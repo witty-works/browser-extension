@@ -5,6 +5,8 @@
 import type {BrowserContext} from '@playwright/test';
 
 export const SAMPLE_TEXT: string;
+/** A German sentence whose alternatives carry `sentence_fit` and `edit`. */
+export const GERMAN_TEXT: string;
 export const ALERTS: Record<string, unknown>[];
 export const CATEGORIES: {
   groups: {key: string; label: string}[];

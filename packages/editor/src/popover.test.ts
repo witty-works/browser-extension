@@ -3,7 +3,11 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {TextSelection} from '@tiptap/pm/state';
 
 // The e2e suite's canned API: the same sample text and alerts.
-import {checkResponse, SAMPLE_TEXT} from '@witty/test-fixtures/mockApi';
+import {
+  checkResponse,
+  GERMAN_TEXT,
+  SAMPLE_TEXT,
+} from '@witty/test-fixtures/mockApi';
 import {
   type EditorSettings,
   type EditorStatus,
@@ -78,9 +82,13 @@ const lastAlertCount = () => {
 };
 
 /** Put the caret in `word` and press the extension's shortcut. */
-const openPopoverOn = (editor: WittyEditorHandle, word: string) => {
+const openPopoverOn = (
+  editor: WittyEditorHandle,
+  word: string,
+  text = SAMPLE_TEXT
+) => {
   const {view} = editor.editor;
-  const pos = 1 + SAMPLE_TEXT.indexOf(word) + 1;
+  const pos = 1 + text.indexOf(word) + 1;
   view.dispatch(
     view.state.tr.setSelection(TextSelection.create(view.state.doc, pos))
   );
@@ -362,5 +370,53 @@ describe('ignore once', () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(lastAlertCount()).toBe(before - 1);
+  });
+});
+
+/** The German sample: "Fachkraft" carries the API's edit, "Fachfrau*Fachmann" needs a rewrite. */
+describe('alternatives that fit the sentence', () => {
+  const mountGerman = (options: Parameters<typeof mount>[1] = {}) =>
+    mountEditor({content: `<p>${GERMAN_TEXT}</p>`, ...options});
+
+  it("applies the API's edit, which changes the words around the flagged one", async () => {
+    const editor = mountGerman({llmAlternatives: false});
+    await vi.waitFor(() => expect(lastAlertCount()).toBe(1));
+
+    openPopoverOn(editor, 'Fachmann', GERMAN_TEXT);
+    await vi.waitFor(() =>
+      expect(alternativeButton('Fachkraft')).toBeDefined()
+    );
+    alternativeButton('Fachkraft')!.dispatchEvent(
+      new PointerEvent('pointerdown', {bubbles: true})
+    );
+
+    await vi.waitFor(() =>
+      expect(editor.getText()).toBe('Wir suchen eine erfahrene Fachkraft.')
+    );
+  });
+
+  it('applies the edit at the right place once the sentence has moved', async () => {
+    const editor = mountGerman({llmAlternatives: false});
+    await vi.waitFor(() => expect(lastAlertCount()).toBe(1));
+    // Only the new sentence is checked; the German one comes from the cache.
+    editor.editor.commands.insertContentAt(0, '<p>Hi.</p>');
+    await vi.waitFor(() =>
+      expect(statuses.at(-1)).toMatchObject({state: 'idle'})
+    );
+    const text = editor.getText();
+
+    openPopoverOn(editor, 'Fachmann', text);
+    await vi.waitFor(() =>
+      expect(alternativeButton('Fachkraft')).toBeDefined()
+    );
+    alternativeButton('Fachkraft')!.dispatchEvent(
+      new PointerEvent('pointerdown', {bubbles: true})
+    );
+
+    await vi.waitFor(() =>
+      expect(editor.getText()).toBe(
+        text.replace('einen erfahrenen Fachmann', 'eine erfahrene Fachkraft')
+      )
+    );
   });
 });
