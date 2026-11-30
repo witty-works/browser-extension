@@ -227,6 +227,7 @@ test.describe('Alternatives that fit the sentence', () => {
     context,
     extensionId,
   }) => {
+    test.skip(!rephraseEnabled, 'REPHRASE_ENABLED is off in this build');
     await withLlm(context, 'on_demand');
     await signIn(context, extensionId);
     await page.goto('/textarea.html');
@@ -345,5 +346,25 @@ test.describe('Alternatives that fit the sentence', () => {
     expect(focused.description).toBeNull();
     // The longer text fits the space kept for it: nothing moves.
     expect(focused.moved).toBe(0);
+  });
+
+  test('without the rephrase endpoint, nothing promises an AI rewrite', async ({
+    page,
+    context,
+    extensionId,
+  }) => {
+    test.skip(rephraseEnabled, 'this build has the rephrase endpoint');
+    await withLlm(context, 'on_open');
+    await signIn(context, extensionId);
+    await page.goto('/textarea.html');
+    await typeAndWaitForHighlights(page, GERMAN_TEXT);
+    await openPopoverForWord(page, 'Fachmann');
+
+    const titles = await buttonTitles(page);
+    expect(titles['Fachfrau*Fachmann']).toBe('Fachfrau*Fachmann');
+    // And previews show, with no LLM answer to wait for.
+    const focused = await focusAlternative(page, 'Fachkraft');
+    expect(focused.shown).toHaveLength(1);
+    expect(focused.shown[0]).toContain('eine erfahrene Fachkraft');
   });
 });

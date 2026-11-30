@@ -821,7 +821,13 @@ const Input: React.FC<{
     browser.storage.local
       .get(null)
       .then((result) => {
-        setLlmAlternativesEnabled(!!result[StorageKeys.LLM_ALTERNATIVES]);
+        // A build without the rephrase endpoint can't ask the LLM: its
+        // requests would never finish, and the popover would mark
+        // alternatives as rewritten with AI and wait on rewrites forever.
+        setLlmAlternativesEnabled(
+          !!result[StorageKeys.LLM_ALTERNATIVES] &&
+            !!defaultConfig.REPHRASE_ENABLED
+        );
         setLlmRephraseMode(result[StorageKeys.LLM_REPHRASE_MODE] ?? 'on_open');
         setDashboardAvailable(isDashboardAvailable(result));
       })
