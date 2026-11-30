@@ -6,7 +6,12 @@ const {
   alternativeBoxes,
   openPopoverForWord,
 } = require('./helpers/extension');
-const { authResponse, FEATURES, GERMAN_TEXT } = require('./helpers/mockApi');
+const {
+  authResponse,
+  checkResponse,
+  FEATURES,
+  GERMAN_TEXT,
+} = require('./helpers/mockApi');
 const path = require('path');
 const fs = require('fs');
 
@@ -32,8 +37,11 @@ const editorText = (page) =>
     return el instanceof HTMLTextAreaElement ? el.value : el?.textContent || '';
   });
 
-/** AI suggestions on, the given rephrase mode, and every rephrase recorded. */
-const withLlm = async (context, mode) => {
+/**
+ * AI suggestions on, the given rephrase mode, and every rephrase recorded.
+ * With `hold`, rephrase requests stay unanswered, as while the LLM works.
+ */
+const withLlm = async (context, mode, { hold = false } = {}) => {
   const rephrased = [];
   await context.route(
     (url) => url.pathname.endsWith('/v2.0/auth'),
@@ -63,6 +71,7 @@ const withLlm = async (context, mode) => {
     (url) => url.pathname.endsWith('/v1.0/rephrase'),
     (route) => {
       rephrased.push(JSON.parse(route.request().postData() || '{}'));
+      if (hold) return new Promise(() => {});
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -103,6 +112,56 @@ const buttonTitles = (page) =>
     walk(document);
     return titles;
   });
+
+/**
+ * Focuses the alternative whose text starts with `text`, as Tab would, and
+ * returns what a user then gets: the texts shown above the alternatives, the
+ * description a screen reader reads for the button, and where the button
+ * sits before and after (it must not move under the pointer).
+ */
+const focusAlternative = (page, text) =>
+  page.evaluate(async (prefix) => {
+    const walk = (root) => {
+      for (const el of root.querySelectorAll('*')) {
+        if (el.id === 'witty-works-ext-popover') return el;
+        if (el.shadowRoot) {
+          const hit = walk(el.shadowRoot);
+          if (hit) return hit;
+        }
+      }
+      return null;
+    };
+    const popover = walk(document);
+    if (!popover) return null;
+    const buttons = [
+      ...popover.querySelectorAll(
+        '.witty-works-ext-wittyworks-popover-alternative-btn'
+      ),
+    ];
+    const index = buttons.findIndex((b) => b.textContent.startsWith(prefix));
+    if (index < 0) return null;
+    const button = buttons[index];
+    const topBefore = button.getBoundingClientRect().top;
+    button.focus();
+    // Wait for the alternative's own variant to show, and a frame more for
+    // whatever the focus set off (an LLM request) to render.
+    const preview = popover.querySelector(`[id$="-preview-${index}"]`);
+    for (let waited = 0; waited < 3000; waited += 50) {
+      if (getComputedStyle(preview).visibility === 'visible') break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const describedBy = button.getAttribute('aria-describedby');
+    return {
+      shown: [...popover.querySelectorAll('[style*="grid-area"]')]
+        .filter((el) => getComputedStyle(el).visibility === 'visible')
+        .map((el) => el.textContent.trim()),
+      description: describedBy
+        ? popover.getRootNode().getElementById(describedBy)?.textContent
+        : null,
+      moved: button.getBoundingClientRect().top - topBefore,
+    };
+  }, text);
 
 test.describe('Alternatives that fit the sentence', () => {
   for (const fixture of ['/textarea.html', '/contenteditable.html']) {
@@ -225,5 +284,66 @@ test.describe('Alternatives that fit the sentence', () => {
     expect(rephrased[0].alternatives.map((a) => a.text)).toEqual([
       'Fachfrau*Fachmann',
     ]);
+  });
+
+  test('an edit is previewed while the rewrites load', async ({
+    page,
+    context,
+    extensionId,
+  }) => {
+    test.skip(!rephraseEnabled, 'REPHRASE_ENABLED is off in this build');
+    const rephrased = await withLlm(context, 'on_open', { hold: true });
+    await signIn(context, extensionId);
+    await page.goto('/textarea.html');
+    await typeAndWaitForHighlights(page, GERMAN_TEXT);
+    await openPopoverForWord(page, 'Fachmann');
+    await expect.poll(() => rephrased.length).toBe(1);
+
+    const focused = await focusAlternative(page, 'Fachkraft');
+
+    // Only its preview: no other variant shows through it.
+    expect(focused.shown).toHaveLength(1);
+    expect(focused.shown[0]).toContain('eine erfahrene Fachkraft');
+    expect(focused.description).toContain('eine erfahrene Fachkraft');
+  });
+
+  test('a rewrite says it uses AI while it has no rewrite yet', async ({
+    page,
+    context,
+    extensionId,
+  }) => {
+    test.skip(!rephraseEnabled, 'REPHRASE_ENABLED is off in this build');
+    await withLlm(context, 'on_demand', { hold: true });
+    // An explanation taller than any preview, so the notice above it is
+    // the tallest text the popover shows.
+    await context.route(
+      (url) => url.pathname.endsWith('/v2.4/check'),
+      (route) => {
+        const { text } = JSON.parse(route.request().postData() || '{}');
+        const checked = checkResponse(text || '');
+        for (const result of checked.results) {
+          result.explanation.text = 'A long explanation. '.repeat(15);
+        }
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(checked),
+        });
+      }
+    );
+    await signIn(context, extensionId);
+    await page.goto('/textarea.html');
+    await typeAndWaitForHighlights(page, GERMAN_TEXT);
+    await openPopoverForWord(page, 'Fachmann');
+
+    const focused = await focusAlternative(page, 'Fachfrau*Fachmann');
+
+    // Shown for sighted keyboard and touch users, who get no tooltip; a
+    // screen reader has it in the button's name already.
+    expect(focused.shown).toHaveLength(1);
+    expect(focused.shown[0]).toContain('Rewrites the sentence with AI');
+    expect(focused.description).toBeNull();
+    // The longer text fits the space kept for it: nothing moves.
+    expect(focused.moved).toBe(0);
   });
 });

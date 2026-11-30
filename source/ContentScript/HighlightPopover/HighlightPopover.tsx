@@ -325,6 +325,13 @@ const HighlightPopover: React.FC<PopoverProps> = ({
    * always as tall as the tallest variant and the geometry never changes.
    */
   const renderExplanations = (alternativeHovered: IAlternatives | null) => {
+    const explanationText = (
+      <>
+        {data.alert.data?.explanation?.text}
+        {data.alert.data?.explanation?.context &&
+          ' (' + data.alert.data?.explanation?.context + ')'}
+      </>
+    );
     const defaultExplanation = (visible = true) => (
       <div
         key={`default-expl-${visible ? 'visible' : 'hidden'}`}
@@ -333,21 +340,30 @@ const HighlightPopover: React.FC<PopoverProps> = ({
           gridArea: '1 / 1',
         }}
       >
-        {data.alert.data?.explanation?.text}
-        {data.alert.data?.explanation?.context &&
-          ' (' + data.alert.data?.explanation?.context + ')'}
+        {explanationText}
       </div>
     );
 
-    if (!llmAlternativesResponse || llmAlternativesResponse.loading) {
-      // If LLM alternatives aren't available yet, always show the default explanation
-      // even when hovering an alternative, so the text isn't hidden.
-      return defaultExplanation(true);
-    }
-
     const allAlternatives = data.alert.data.alternatives.map(
       (alternative, index) => {
-        const explanation = renderExplanation(alternative);
+        // Until there is a preview, hovering an alternative keeps the
+        // default explanation in view, so the text isn't hidden; one that
+        // will rewrite the sentence says so, which its marker alone does
+        // not tell keyboard and touch users (they get no tooltip).
+        let explanation;
+        if (hasPreview(alternative)) {
+          explanation = renderExplanation(alternative);
+        } else if (marksRewrite(alternative)) {
+          explanation = (
+            <>
+              <div>
+                <span aria-hidden='true'>{'✨ '}</span>
+                {t('rewritesSentence')}
+              </div>
+              <div>{explanationText}</div>
+            </>
+          );
+        }
         return (
           <div
             key={`explanation-${index}-${alternative.text || 'alt'}`}
@@ -363,14 +379,30 @@ const HighlightPopover: React.FC<PopoverProps> = ({
                   : 'hidden',
             }}
           >
-            {/* Visible when its wrapper is: the wrapper owns the toggling. */}
-            {explanation ? explanation : defaultExplanation(true)}
+            {/* No visibility of its own: an explicit `visible` would show
+                through the hidden wrapper, which owns the toggling. */}
+            {explanation ?? <div>{explanationText}</div>}
           </div>
         );
       }
     );
 
     allAlternatives.push(defaultExplanation(alternativeHovered === null));
+
+    // Keeps room for the rewrite notice, which is taller than a preview, so
+    // the alternatives below don't move when a request starts under the
+    // pointer (on demand) or ends.
+    if (data.alert.data.alternatives.some(marksRewrite)) {
+      allAlternatives.push(
+        <div
+          key='rewrite-notice-space'
+          style={{visibility: 'hidden', gridArea: '1 / 1'}}
+        >
+          <div>{'✨ ' + t('rewritesSentence')}</div>
+          <div>{explanationText}</div>
+        </div>
+      );
+    }
 
     return allAlternatives;
   };
@@ -379,14 +411,24 @@ const HighlightPopover: React.FC<PopoverProps> = ({
     `${previewIdPrefix}-preview-${index}`;
 
   /**
-   * The id of the rewrite preview for the alternative at `index`, once there
-   * is one: a screen reader then reads the rewritten sentence as the button's
+   * Whether `alternative` has a preview of the sentence with it applied:
+   * once the LLM answered (or AI suggestions are off), and right away where
+   * the API says it fits or carries the rules' edit, which need no LLM.
+   */
+  const hasPreview = (alternative: IAlternatives): boolean =>
+    (!!llmAlternativesResponse && !llmAlternativesResponse.loading) ||
+    (!!alternative.sentence_fit && !needsRewrite(alternative));
+
+  /**
+   * The id of the preview for the alternative at `index`, once there is one:
+   * a screen reader then reads the changed sentence as the button's
    * description, as a sighted user sees it on hover or focus.
    */
-  const previewIdFor = (index: number): string | undefined =>
-    llmAlternativesResponse && !llmAlternativesResponse.loading
-      ? previewId(index)
-      : undefined;
+  const previewIdFor = (
+    index: number,
+    alternative: IAlternatives
+  ): string | undefined =>
+    hasPreview(alternative) ? previewId(index) : undefined;
 
   /**
    * Whether picking `alternative` rewrites the sentence with the LLM, which
@@ -766,7 +808,7 @@ const HighlightPopover: React.FC<PopoverProps> = ({
                         clickAlternative(e.nativeEvent, ' ')
                       }
                       onKeyDown={alternativeKeyDown(' ')}
-                      aria-describedby={previewIdFor(index)}
+                      aria-describedby={previewIdFor(index, alternative)}
                       aria-label={`${t('removeText')} ${data.alert.data?.text}`}
                       title={t('removeText')}
                     >
@@ -804,7 +846,7 @@ const HighlightPopover: React.FC<PopoverProps> = ({
                         clickAlternative(e.nativeEvent, alternative.text)
                       }
                       onKeyDown={alternativeKeyDown(alternative.text)}
-                      aria-describedby={previewIdFor(index)}
+                      aria-describedby={previewIdFor(index, alternative)}
                       aria-label={
                         marksRewrite(alternative)
                           ? `${alternative.text}, ${t('rewritesSentence')}`
