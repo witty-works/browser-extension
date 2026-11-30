@@ -10,6 +10,7 @@ import {Mapping} from '@tiptap/pm/transform';
 import {Decoration, DecorationSet} from '@tiptap/pm/view';
 
 import {buildSentenceAlertsFromResponse} from '@witty/core/ApiServices/checkService';
+import {shiftEdits} from '@witty/core/alerts';
 import {highlightColorKey} from '@witty/core/constants';
 import type {IAlert} from '@witty/core/types';
 import type {
@@ -458,6 +459,7 @@ export class CheckController {
               ...result,
               start: result.start + sentence.start,
               end: result.end + sentence.start,
+              alternatives: shiftEdits(result.alternatives, sentence.start),
             });
           }
         }

@@ -76,7 +76,7 @@ For the script tag in a TypeScript project, the same types describe the global: 
 | `label` | `'Text to check'` | Accessible name of the editable area |
 | `describedBy` | none | Ids of elements that further describe the editable area, separated by spaces; added to its `aria-describedby` after the editor's own hint |
 | `toolbar` | `true` | Formatting toolbar with the Witty menu (see below) |
-| `llmAlternatives` | `false` | Offer AI sentence rewrites in the popover |
+| `llmAlternatives` | `false` | Offer AI sentence rewrites in the popover, for the alternatives that need one (see below) |
 | `llmTimeoutMs` | `3000` | How long to wait for them; raise it for a local model |
 | `delay` | `500` | Debounce after the last edit, in ms |
 | `maxRequestLength` | `1000` | Characters per check request; set it to the API's `TEXT_MAX_LENGTH` if that differs (see Long texts) |
@@ -84,6 +84,8 @@ For the script tag in a TypeScript project, the same types describe the global: 
 | `installationId` | random per editor | Opaque id sent with each check, as the extension sends its installation id; it only ends up in the API's request logs. Pass a stable one to tell installations apart across page loads, never personal data |
 | `onStatus` | none | The check's state (see Status and errors) |
 | `onSettingsChange` | none | Called with the settings when the user changes one, e.g. to store them |
+
+Alternatives that fit the sentence as they are, or with a small change the API makes itself (for example declining the article and adjective before a German noun), are applied without the LLM; the popover previews that change. Only the others are sent for an AI rewrite and marked ✨. The deployment's `LLM_REPHRASE_MODE` decides when the editor asks for them: when the popover opens; once such an alternative is hovered or focused (or when the popover opens, if none of its alternatives fits); or never. The editor reads it from the public `GET /v2.0/features`, without the key, once AI suggestions are on, and offers AI rewrites only once it has the answer. An API that does not name a mode, refuses the request (a gateway that wants a token on every path) or does not answer within `llmTimeoutMs` means asking when the popover opens.
 
 It returns a handle:
 

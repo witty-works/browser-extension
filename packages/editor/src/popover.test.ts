@@ -3,7 +3,11 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {TextSelection} from '@tiptap/pm/state';
 
 // The e2e suite's canned API: the same sample text and alerts.
-import {checkResponse, SAMPLE_TEXT} from '@witty/test-fixtures/mockApi';
+import {
+  checkResponse,
+  GERMAN_TEXT,
+  SAMPLE_TEXT,
+} from '@witty/test-fixtures/mockApi';
 import {
   type EditorSettings,
   type EditorStatus,
@@ -29,6 +33,14 @@ let rephraseCalls: number;
 let rephraseBodies: Record<string, unknown>[];
 /** How the next rephrase request is answered. */
 let rephrase: () => Promise<Response>;
+/** `llm.mode` in /v2.0/features; undefined leaves it out, as older APIs do. */
+let llmMode: string | undefined;
+/** The headers each /v2.0/features request was sent with. */
+let featuresHeaders: Record<string, string>[];
+/** Resolves when /v2.0/features may answer; tests can hold it back. */
+let featuresGate: Promise<void>;
+/** /v2.0/features does not get through, as offline or refused by CORS. */
+let featuresFail: boolean;
 
 beforeEach(() => {
   trust.synthetic = true;
@@ -37,9 +49,23 @@ beforeEach(() => {
   rephraseBodies = [];
   rephrase = async () =>
     new Response(JSON.stringify({sentence: '', results: {}}), {status: 200});
+  llmMode = undefined;
+  featuresHeaders = [];
+  featuresGate = Promise.resolve();
+  featuresFail = false;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/v2.0/features')) {
+        featuresHeaders.push({...(init?.headers as Record<string, string>)});
+        await featuresGate;
+        if (featuresFail) {
+          await new Promise((resolve) => setTimeout(resolve, 1));
+          throw new TypeError('Failed to fetch');
+        }
+        const llm = {available: true, ...(llmMode ? {mode: llmMode} : {})};
+        return new Response(JSON.stringify({features: {llm}}), {status: 200});
+      }
       if (url.endsWith('/v1.0/rephrase')) {
         rephraseCalls += 1;
         rephraseBodies.push(JSON.parse(String(init.body)));
@@ -78,9 +104,13 @@ const lastAlertCount = () => {
 };
 
 /** Put the caret in `word` and press the extension's shortcut. */
-const openPopoverOn = (editor: WittyEditorHandle, word: string) => {
+const openPopoverOn = (
+  editor: WittyEditorHandle,
+  word: string,
+  text = SAMPLE_TEXT
+) => {
   const {view} = editor.editor;
-  const pos = 1 + SAMPLE_TEXT.indexOf(word) + 1;
+  const pos = 1 + text.indexOf(word) + 1;
   view.dispatch(
     view.state.tr.setSelection(TextSelection.create(view.state.doc, pos))
   );
@@ -362,5 +392,146 @@ describe('ignore once', () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(lastAlertCount()).toBe(before - 1);
+  });
+});
+
+/** The German sample: "Fachkraft" carries the API's edit, "Fachfrau*Fachmann" needs a rewrite. */
+describe('alternatives that fit the sentence', () => {
+  const mountGerman = (options: Parameters<typeof mount>[1] = {}) =>
+    mountEditor({content: `<p>${GERMAN_TEXT}</p>`, ...options});
+
+  it("applies the API's edit, which changes the words around the flagged one", async () => {
+    const editor = mountGerman({llmAlternatives: false});
+    await vi.waitFor(() => expect(lastAlertCount()).toBe(1));
+
+    openPopoverOn(editor, 'Fachmann', GERMAN_TEXT);
+    await vi.waitFor(() =>
+      expect(alternativeButton('Fachkraft')).toBeDefined()
+    );
+    alternativeButton('Fachkraft')!.dispatchEvent(
+      new PointerEvent('pointerdown', {bubbles: true})
+    );
+
+    await vi.waitFor(() =>
+      expect(editor.getText()).toBe('Wir suchen eine erfahrene Fachkraft.')
+    );
+  });
+
+  it('applies the edit at the right place once the sentence has moved', async () => {
+    const editor = mountGerman({llmAlternatives: false});
+    await vi.waitFor(() => expect(lastAlertCount()).toBe(1));
+    // Only the new sentence is checked; the German one comes from the cache.
+    editor.editor.commands.insertContentAt(0, '<p>Hi.</p>');
+    await vi.waitFor(() =>
+      expect(statuses.at(-1)).toMatchObject({state: 'idle'})
+    );
+    const text = editor.getText();
+
+    openPopoverOn(editor, 'Fachmann', text);
+    await vi.waitFor(() =>
+      expect(alternativeButton('Fachkraft')).toBeDefined()
+    );
+    alternativeButton('Fachkraft')!.dispatchEvent(
+      new PointerEvent('pointerdown', {bubbles: true})
+    );
+
+    await vi.waitFor(() =>
+      expect(editor.getText()).toBe(
+        text.replace('einen erfahrenen Fachmann', 'eine erfahrene Fachkraft')
+      )
+    );
+  });
+
+  it('on demand, asks the LLM only once a rewrite is focused', async () => {
+    llmMode = 'on_demand';
+    const editor = mountGerman();
+    await vi.waitFor(() => expect(lastAlertCount()).toBe(1));
+    await vi.waitFor(() => expect(featuresHeaders).toHaveLength(1));
+
+    openPopoverOn(editor, 'Fachmann', GERMAN_TEXT);
+    await vi.waitFor(() =>
+      expect(alternativeButton('Fachkraft')).toBeDefined()
+    );
+    expect(rephraseCalls).toBe(0);
+
+    const rewrite = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '.witty-works-ext-wittyworks-popover-alternative-btn'
+      ),
+    ].find((button) => button.textContent?.startsWith('Fachfrau*Fachmann'));
+    rewrite!.focus();
+
+    await vi.waitFor(() => expect(rephraseCalls).toBe(1));
+    // Only the alternative that needs it is rewritten.
+    expect(
+      (rephraseBodies[0].alternatives as {text: string}[]).map((a) => a.text)
+    ).toEqual(['Fachfrau*Fachmann']);
+  });
+
+  it('never asks the LLM in "never" mode', async () => {
+    llmMode = 'never';
+    const editor = mountGerman();
+    await vi.waitFor(() => expect(lastAlertCount()).toBe(1));
+
+    openPopoverOn(editor, 'Fachmann', GERMAN_TEXT);
+    await vi.waitFor(() =>
+      expect(alternativeButton('Fachfrau*Fachmann')).toBeDefined()
+    );
+    alternativeButton('Fachfrau*Fachmann')!.focus();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(rephraseCalls).toBe(0);
+  });
+
+  it('asks only once the mode is known', async () => {
+    llmMode = 'on_open';
+    let answer!: () => void;
+    featuresGate = new Promise((resolve) => (answer = resolve));
+    const editor = mountGerman();
+    await vi.waitFor(() => expect(lastAlertCount()).toBe(1));
+
+    openPopoverOn(editor, 'Fachmann', GERMAN_TEXT);
+    await vi.waitFor(() =>
+      expect(alternativeButton('Fachkraft')).toBeDefined()
+    );
+    expect(rephraseCalls).toBe(0);
+
+    answer();
+    await vi.waitFor(() => expect(rephraseCalls).toBe(1));
+  });
+
+  it('asks on opening, once, when the mode cannot be read', async () => {
+    featuresFail = true;
+    const editor = mountGerman();
+    await vi.waitFor(() => expect(lastAlertCount()).toBe(1));
+
+    openPopoverOn(editor, 'Fachmann', GERMAN_TEXT);
+
+    await vi.waitFor(() => expect(rephraseCalls).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(featuresHeaders).toHaveLength(1);
+  });
+
+  it('asks on opening when the API names no mode', async () => {
+    const editor = mountGerman();
+    await vi.waitFor(() => expect(lastAlertCount()).toBe(1));
+    await vi.waitFor(() => expect(featuresHeaders).toHaveLength(1));
+
+    openPopoverOn(editor, 'Fachmann', GERMAN_TEXT);
+
+    await vi.waitFor(() => expect(rephraseCalls).toBe(1));
+  });
+
+  it('reads the mode without sending the key, once per editor', async () => {
+    const editor = mountGerman({apiKey: 'secret-key'});
+    await vi.waitFor(() => expect(lastAlertCount()).toBe(1));
+    await vi.waitFor(() => expect(featuresHeaders).toHaveLength(1));
+    openPopoverOn(editor, 'Fachmann', GERMAN_TEXT);
+    await vi.waitFor(() => expect(rephraseCalls).toBe(1));
+
+    expect(featuresHeaders).toHaveLength(1);
+    expect(
+      Object.keys(featuresHeaders[0]).map((h) => h.toLowerCase())
+    ).not.toContain('x-key');
   });
 });

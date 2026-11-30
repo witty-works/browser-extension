@@ -90,6 +90,8 @@ export const setApiKey = (key: string) => (apiKey = key);
 /** NLP API paths, relative to the endpoint's base URL. */
 export const CHECK_PATH = 'v2.4/check';
 export const REPHRASE_PATH = 'v1.0/rephrase';
+/** What the deployment offers, `llm.mode` among it; public. */
+export const FEATURES_PATH = 'v2.0/features';
 export const CONFIG_OPTIONS_PATH = 'v2.0/config-options';
 /**
  * Category list with labels in `locale` (the UI's language; one the API does

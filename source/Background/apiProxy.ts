@@ -11,6 +11,7 @@ import {
 import {
   CHECK_PATH,
   credentialHeaders,
+  FEATURES_PATH,
   isTokenRefused,
   JSON_HEADERS,
   LLM_SUGGESTION_TIMEOUT_MS,
@@ -68,7 +69,7 @@ const targetFor = (
       };
     case 'features':
       return {
-        url: `${api}v2.0/features`,
+        url: `${api}${FEATURES_PATH}`,
         method: 'GET',
         timeout: REQUEST_TIMEOUT_MS,
       };

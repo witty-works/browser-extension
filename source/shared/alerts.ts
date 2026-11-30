@@ -45,14 +45,69 @@ interface FittingAlternative {
   edit?: AlternativeEdit;
 }
 
-/** What `resolveAlternative` needs of the alert an alternative belongs to. */
+/**
+ * What `resolveAlternative` needs of the alert an alternative belongs to.
+ * `absOffset`, the sentence's `range` and every `edit` count from the same
+ * text, the one that was checked; where an alert moves, all of them move
+ * together (`shiftEdits`, `relocateAlert`).
+ */
 interface EditableAlert {
   absOffset: number;
   data: {
+    /** The flagged text. */
+    text: string;
     fullSentence: {raw: string; range: readonly [number, number]};
     alternatives: FittingAlternative[];
   };
 }
+
+/** `alternatives` with every `edit` moved by `delta` characters. */
+export const shiftEdits = <L extends {edit?: AlternativeEdit}[] | undefined>(
+  alternatives: L,
+  delta: number
+): L =>
+  delta === 0 || !alternatives
+    ? alternatives
+    : (alternatives.map((alternative) =>
+        alternative.edit
+          ? {
+              ...alternative,
+              edit: {
+                ...alternative.edit,
+                start: alternative.edit.start + delta,
+                end: alternative.edit.end + delta,
+              },
+            }
+          : alternative
+      ) as L);
+
+/**
+ * A cached `alert` for a sentence that is now `sentence`, the same text at
+ * another place: its sentence, `absOffset` and edits move by the same amount.
+ */
+export const relocateAlert = <
+  A extends {
+    absOffset: number;
+    data: {
+      fullSentence: {range: readonly [number, number]};
+      alternatives?: {edit?: AlternativeEdit}[];
+    };
+  },
+>(
+  alert: A,
+  sentence: A['data']['fullSentence']
+): A => {
+  const delta = sentence.range[0] - alert.data.fullSentence.range[0];
+  return {
+    ...alert,
+    absOffset: alert.absOffset + delta,
+    data: {
+      ...alert.data,
+      fullSentence: sentence,
+      alternatives: shiftEdits(alert.data.alternatives, delta),
+    },
+  };
+};
 
 export type ResolvedAlternative =
   | {
@@ -113,10 +168,14 @@ const editFor = (
 
   const sentence = alert.data.fullSentence;
   const sentenceStart = sentence.range[0];
+  // It has to lie in the sentence and cover the flagged text; offsets from
+  // another text than the alert's would fail this, rather than change
+  // whatever words happen to sit there.
   if (
     edit.start < sentenceStart ||
     edit.end > sentenceStart + sentence.raw.length ||
-    edit.start > alert.absOffset
+    edit.start > alert.absOffset ||
+    edit.end < alert.absOffset + alert.data.text.length
   ) {
     return null;
   }
@@ -144,6 +203,17 @@ export const needsRewrite = (alternative: FittingAlternative): boolean =>
 
 /** When a client asks /v1.0/rephrase, from /v2.0/features (`llm.mode`). */
 export type LLMRephraseMode = 'on_demand' | 'on_open' | 'never';
+
+/**
+ * The mode in a /v2.0/features response. An API without the field, an
+ * unknown value or no answer keeps the behaviour from before the field:
+ * ask when the popover opens.
+ */
+export const rephraseModeOf = (features: unknown): LLMRephraseMode => {
+  const mode = (features as {features?: {llm?: {mode?: unknown}}} | null)
+    ?.features?.llm?.mode;
+  return mode === 'on_demand' || mode === 'never' ? mode : 'on_open';
+};
 
 /**
  * Whether to ask the LLM when the user turns to `alternative` (hover,

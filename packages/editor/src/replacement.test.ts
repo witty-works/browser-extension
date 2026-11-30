@@ -28,7 +28,12 @@ const doc = (...content: object[]): PMNode =>
  * An alert on `word` as the check would have produced it for `checked`, whose
  * sentence is the whole of `sentence`.
  */
-const alertFor = (checked: PMNode, word: string, sentence: string): Alert => {
+const alertFor = (
+  checked: PMNode,
+  word: string,
+  sentence: string,
+  alternatives: object[] = []
+): Alert => {
   const map = extractText(checked);
   const start = map.text.indexOf(word);
   const range = textRangeToDoc(map, start, start + word.length)!;
@@ -44,8 +49,27 @@ const alertFor = (checked: PMNode, word: string, sentence: string): Alert => {
           raw: sentence,
           range: [sentenceStart, sentenceStart + sentence.length],
         },
+        alternatives,
       },
     } as unknown as IAlert,
+  };
+};
+
+/**
+ * The API's "Fachkraft" for "Fachmann" in `checked`, with the edit that
+ * declines the article and adjective before it, in checked-text offsets.
+ */
+const fachkraft = (checked: PMNode) => {
+  const plain = extractText(checked).text;
+  const start = plain.indexOf('einen erfahrenen Fachmann');
+  return {
+    text: 'Fachkraft',
+    sentence_fit: 'edit',
+    edit: {
+      start,
+      end: start + 'einen erfahrenen Fachmann'.length,
+      text: 'eine erfahrene Fachkraft',
+    },
   };
 };
 
@@ -117,5 +141,65 @@ describe('resolveReplacement', () => {
     expect(apply(node, alert, '((name))')).toBe(
       'The [name] is here. Hey guys.'
     );
+  });
+
+  describe("an alternative with the API's edit", () => {
+    const sentence = 'Wir suchen einen erfahrenen Fachmann.';
+
+    it('changes the words around the flagged text', () => {
+      const checked = doc(paragraph(text(`Hallo. ${sentence}`)));
+      const alert = alertFor(checked, 'Fachmann', sentence, [
+        fachkraft(checked),
+      ]);
+
+      expect(apply(checked, alert, 'Fachkraft')).toBe(
+        'Hallo. Wir suchen eine erfahrene Fachkraft.'
+      );
+    });
+
+    it('lands in the right place in a later paragraph', () => {
+      const checked = doc(
+        paragraph(text('Erster Absatz.')),
+        paragraph(text(sentence))
+      );
+      const alert = alertFor(checked, 'Fachmann', sentence, [
+        fachkraft(checked),
+      ]);
+
+      expect(apply(checked, alert, 'Fachkraft')).toBe(
+        'Erster Absatz.Wir suchen eine erfahrene Fachkraft.'
+      );
+    });
+
+    it('falls back to the plain alternative once those words changed', () => {
+      const checked = doc(paragraph(text(sentence)));
+      const alert = alertFor(checked, 'Fachmann', sentence, [
+        fachkraft(checked),
+      ]);
+      const edited = doc(
+        paragraph(text('Wir suchen einen erfahrenem Fachmann.'))
+      );
+
+      expect(apply(edited, alert, 'Fachkraft')).toBe(
+        'Wir suchen einen erfahrenem Fachkraft.'
+      );
+    });
+
+    it('falls back when the words span formatting the edit would drop', () => {
+      const checked = doc(
+        paragraph(
+          text('Wir suchen einen '),
+          text('erfahrenen', [{type: 'bold'}]),
+          text(' Fachmann.')
+        )
+      );
+      const alert = alertFor(checked, 'Fachmann', sentence, [
+        fachkraft(checked),
+      ]);
+
+      expect(apply(checked, alert, 'Fachkraft')).toBe(
+        'Wir suchen einen erfahrenen Fachkraft.'
+      );
+    });
   });
 });

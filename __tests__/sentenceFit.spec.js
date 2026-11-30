@@ -5,6 +5,7 @@ const {
   typeAndWaitForHighlights,
   alternativeBoxes,
   openPopoverForWord,
+  waitForHighlights,
 } = require('./helpers/extension');
 const {
   authResponse,
@@ -182,6 +183,30 @@ test.describe('Alternatives that fit the sentence', () => {
         .toBe('Wir suchen eine erfahrene Fachkraft.');
     });
   }
+
+  test('an edit still applies once text is added before a checked sentence', async ({
+    page,
+    context,
+    extensionId,
+  }) => {
+    await signIn(context, extensionId);
+    await page.goto('/textarea.html');
+    await typeAndWaitForHighlights(page, GERMAN_TEXT);
+    // Only "Hi." is checked now: the German sentence keeps its alerts,
+    // moved to the sentence's new place.
+    await page.locator('#editor').press('Home');
+    await page.keyboard.type('Hi. ');
+    await expect.poll(() => editorText(page)).toBe(`Hi. ${GERMAN_TEXT}`);
+    await page.waitForTimeout(1000);
+    await waitForHighlights(page);
+    await openPopoverForWord(page, 'Fachmann');
+
+    await pressAlternative(page, 'Fachkraft');
+
+    await expect
+      .poll(() => editorText(page))
+      .toBe('Hi. Wir suchen eine erfahrene Fachkraft.');
+  });
 
   test('an alternative without an edit replaces only the flagged word', async ({
     page,

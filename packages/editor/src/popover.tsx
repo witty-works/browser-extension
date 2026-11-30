@@ -13,9 +13,11 @@ import {
 } from '@witty/core/ApiServices/llmAlternativesService';
 import {
   buildLLMSuggestionBody,
+  FEATURES_PATH,
   JSON_HEADERS,
   REPHRASE_PATH,
 } from '@witty/core/ApiServices/requests';
+import {type LLMRephraseMode, rephraseModeOf} from '@witty/core/alerts';
 import type {
   CustomInputElement,
   IGetLLMSuggestionsRequest,
@@ -65,6 +67,9 @@ export class PopoverHost {
   private readonly llmCache = new Map<string, LLMAlternativesCacheValue>();
   /** Bumped by `resetRewrites`; answers from an older generation are dropped. */
   private rewriteGeneration = 0;
+  /** When to ask for rewrites, from /v2.0/features; `undefined` until known. */
+  private rephraseMode: LLMRephraseMode | undefined;
+  private rephraseModeRequested = false;
   private destroyed = false;
 
   constructor(
@@ -75,6 +80,33 @@ export class PopoverHost {
     this.container.className = 'witty-editor-popover';
     document.body.append(this.container);
     this.root = createRoot(this.container);
+    this.loadRephraseMode();
+  }
+
+  /**
+   * Ask the deployment when to request rewrites, once per editor and only
+   * once AI suggestions are on. The mode is the same for every key, and the
+   * endpoint is public, so it goes without the credentials: a wrong key
+   * does not turn it into a 401. Any answer without a mode, an error, or no
+   * answer in time (offline, a gateway or CORS refusing the request) means
+   * asking when the popover opens, as before the mode existed. Asked once:
+   * the mode is the deployment's and does not change while the page is open.
+   */
+  private loadRephraseMode(): void {
+    if (this.rephraseModeRequested || !this.options.llmAlternatives()) return;
+    this.rephraseModeRequested = true;
+    // Not awaited: the popover renders with AI suggestions off until the
+    // mode arrives, and a failed request already resolves to null.
+    void fetch(`${this.options.endpoint}${FEATURES_PATH}`, {
+      headers: {Accept: 'application/json'},
+      signal: AbortSignal.timeout(this.options.llmTimeoutMs),
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .catch(() => null)
+      .then((features: unknown) => {
+        this.rephraseMode = rephraseModeOf(features);
+        if (this.openId !== null) this.render();
+      });
   }
 
   get isOpen(): boolean {
@@ -176,6 +208,9 @@ export class PopoverHost {
       return;
     }
 
+    // AI suggestions may have been turned on since the editor was mounted.
+    this.loadRephraseMode();
+
     const data = {
       // 1-based, as the extension counts ("1 of 3").
       index: index + 1,
@@ -203,7 +238,12 @@ export class PopoverHost {
           this.llmCache.get(getLLMAlternativesCacheKey(request))
         }
         focusOnOpen={this.focusOnOpen}
-        llmAlternativesEnabled={this.options.llmAlternatives()}
+        // Not before the mode is known: the popover would ask on opening,
+        // which the deployment may not want.
+        llmAlternativesEnabled={
+          this.options.llmAlternatives() && this.rephraseMode !== undefined
+        }
+        llmRephraseMode={this.rephraseMode}
         dashboardAvailable={false}
         ignoreTermPermanently={() =>
           Promise.reject(new Error('no dashboard to persist ignores to'))

@@ -6,9 +6,12 @@ import {
   llmRequestOnHover,
   llmRequestOnOpen,
   needsRewrite,
+  rephraseModeOf,
   resolveAlternative,
+  relocateAlert,
 } from '@witty/core/alerts';
 import {buildLLMSuggestionBody} from '@witty/core/ApiServices/requests';
+import {adjustAlertPositions} from '@witty/core/ApiServices/checkService';
 
 const sentence = 'Wir suchen einen erfahrenen Fachmann.';
 // The sentence starts at 100 in the checked text, as in a longer paragraph.
@@ -128,5 +131,68 @@ describe('which alternatives need the LLM', () => {
   it('does not ask when every alternative fits', () => {
     const fitting = [{text: 'a', sentence_fit: 'fits'}] as any;
     expect(llmRequestOnOpen('on_open', fitting)).toBe(false);
+  });
+});
+
+describe('the rephrase mode in /v2.0/features', () => {
+  it.each(['on_demand', 'on_open', 'never'])('reads %s', (mode) => {
+    expect(rephraseModeOf({features: {llm: {available: true, mode}}})).toBe(
+      mode
+    );
+  });
+
+  it.each([
+    ['an API without the field', {features: {llm: {available: true}}}],
+    ['an unknown value', {features: {llm: {mode: 'always'}}}],
+    ['no answer', null],
+  ])('asks on opening for %s', (_, features) => {
+    expect(rephraseModeOf(features)).toBe('on_open');
+  });
+});
+
+describe('an edit stays with its alert when the alert moves', () => {
+  it('is ignored when it does not cover the flagged text', () => {
+    const short = {
+      ...alert,
+      data: {
+        ...alert.data,
+        alternatives: [
+          {
+            text: 'Fachkraft',
+            sentence_fit: 'edit',
+            edit: {start: 111, end: 130, text: 'eine erfahrene'},
+          },
+        ],
+      },
+    };
+    expect(resolveAlternative('Fachkraft', null, short).scope).toBe('alert');
+  });
+
+  it('follows a cached sentence to its new place in the text', () => {
+    // The same sentence, now at 40 instead of 100.
+    const moved = relocateAlert(alert, {
+      raw: sentence,
+      range: [40, 77],
+    } as any);
+
+    expect(resolveAlternative('Fachkraft', null, moved)).toEqual({
+      text: 'eine erfahrene Fachkraft',
+      scope: 'edit',
+      from: -17,
+      to: 8,
+      original: 'einen erfahrenen Fachmann',
+    });
+    // The rephrase request locates the flagged text in its sentence.
+    expect(buildLLMSuggestionBody(moved.data.fullSentence, moved).start).toBe(
+      28
+    );
+  });
+
+  it('stays consistent with absOffset after a local edit', () => {
+    const [shifted] = adjustAlertPositions([alert], 0, 0, 5);
+
+    expect(resolveAlternative('Fachkraft', null, shifted)).toEqual(
+      resolveAlternative('Fachkraft', null, alert)
+    );
   });
 });
