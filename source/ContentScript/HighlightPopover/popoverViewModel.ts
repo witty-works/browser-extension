@@ -10,6 +10,11 @@ import {useStateRef} from '../../shared/customHooks/useStateRef';
 import type {LLMAlternativesCacheValue} from '../../shared/ApiServices/llmAlternativesService';
 import type {PopoverData} from './HighlightPopover';
 import {isTrustedEvent} from '../../shared/trustedEvent';
+import {
+  type LLMRephraseMode,
+  llmRequestOnHover,
+  llmRequestOnOpen,
+} from '../../shared/alerts';
 
 /**
  * Data and behavior of the highlight popover, separated from its rendering
@@ -45,6 +50,8 @@ export interface PopoverViewModelDeps {
     req: IGetLLMSuggestionsRequest
   ) => LLMAlternativesCacheValue | undefined;
   llmAlternativesEnabled: boolean;
+  /** When to ask the LLM for rewrites (see llmRequestOnOpen). */
+  llmRephraseMode: LLMRephraseMode;
   ignoreTermPermanently: (term: string) => Promise<void>;
   onAlternativeAccepted: () => void;
   /** Whether focus is inside the popover, wherever it is rendered. */
@@ -63,12 +70,36 @@ export const usePopoverViewModel = ({
   setLLMSuggestionsRequest,
   getLLMSuggestions,
   llmAlternativesEnabled,
+  llmRephraseMode,
   ignoreTermPermanently,
   onAlternativeAccepted,
   popoverHasFocus,
 }: PopoverViewModelDeps) => {
-  const [alternativeHovered, setAlternativeHovered] =
+  const [alternativeHovered, setHoveredAlternative] =
     useState<IAlternatives | null>(null);
+  // The alert whose rewrites were asked for: one request per popover.
+  const rewritesRequestedForRef = useRef<IAlert['id'] | null>(null);
+
+  const requestRewrites = () => {
+    if (rewritesRequestedForRef.current === data.alert.id) return;
+    rewritesRequestedForRef.current = data.alert.id;
+    setLLMSuggestionsRequest({alert: data.alert});
+  };
+
+  /**
+   * Hovering or focusing an alternative previews it; one that needs the LLM
+   * asks for the rewrites then, where they were not asked for on opening.
+   */
+  const setAlternativeHovered = (alternative: IAlternatives | null) => {
+    setHoveredAlternative(alternative);
+    if (
+      alternative &&
+      llmAlternativesEnabled &&
+      llmRequestOnHover(llmRephraseMode, alternative)
+    ) {
+      requestRewrites();
+    }
+  };
   const [showLearningBite, setShowLearningBite, showLearningBiteRef] =
     useStateRef<boolean>(false);
   const [isLoading, setIsLoading] = useState<string>('');
@@ -108,13 +139,16 @@ export const usePopoverViewModel = ({
     analytics.popoverLogs(data.alert, 'popover_open');
   }, [data.alert.id]);
 
+  // Only for alternatives that need a rewrite, and on opening only where the
+  // mode says so: those that fit, or carry the rules' edit, cost nothing.
   useEffect(() => {
-    if (llmAlternativesEnabled && data.alert.data.alternatives.length > 0) {
-      setLLMSuggestionsRequest({
-        alert: data.alert,
-      });
+    if (
+      llmAlternativesEnabled &&
+      llmRequestOnOpen(llmRephraseMode, data.alert.data.alternatives)
+    ) {
+      requestRewrites();
     }
-  }, [data.alert.id, llmAlternativesEnabled]);
+  }, [data.alert.id, llmAlternativesEnabled, llmRephraseMode]);
 
   const hidePopover = (logClose = false) => {
     logClose && analytics.popoverLogs(data.alert, 'popover_close');

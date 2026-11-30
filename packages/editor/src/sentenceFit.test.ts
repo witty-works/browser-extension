@@ -1,0 +1,132 @@
+// How the extension and the editor use an alternative's `sentence_fit` and
+// `edit` from /v2.4/check (source/shared/alerts.ts, requests.ts).
+import {describe, expect, it} from 'vitest';
+
+import {
+  llmRequestOnHover,
+  llmRequestOnOpen,
+  needsRewrite,
+  resolveAlternative,
+} from '@witty/core/alerts';
+import {buildLLMSuggestionBody} from '@witty/core/ApiServices/requests';
+
+const sentence = 'Wir suchen einen erfahrenen Fachmann.';
+// The sentence starts at 100 in the checked text, as in a longer paragraph.
+const alert = {
+  absOffset: 128,
+  startOffset: 128,
+  endOffset: 136,
+  data: {
+    text: 'Fachmann',
+    language: 'de',
+    fullSentence: {raw: sentence, range: [100, 137]},
+    alternatives: [
+      {
+        text: 'Fachkraft',
+        sentence_fit: 'edit',
+        edit: {start: 111, end: 136, text: 'eine erfahrene Fachkraft'},
+      },
+      {text: 'Fachfrau*Fachmann', sentence_fit: 'rewrite'},
+      {text: 'Fachmensch', sentence_fit: 'fits'},
+      {text: 'Expertin'},
+      {text: ' ', remove: true},
+    ],
+  },
+} as any;
+
+describe('resolveAlternative with an edit', () => {
+  it('replaces the edit range, relative to the flagged text', () => {
+    expect(resolveAlternative('Fachkraft', null, alert)).toEqual({
+      text: 'eine erfahrene Fachkraft',
+      scope: 'edit',
+      from: -17,
+      to: 8,
+      original: 'einen erfahrenen Fachmann',
+    });
+  });
+
+  it('prefers the edit to an LLM rewrite, which the rules made unneeded', () => {
+    const llm = new Map([['Fachkraft', 'Wir suchen eine Fachkraft.']]);
+    expect(resolveAlternative('Fachkraft', llm, alert).scope).toBe('edit');
+  });
+
+  it('ignores an edit outside the sentence it was checked in', () => {
+    const stray = {
+      ...alert,
+      data: {
+        ...alert.data,
+        alternatives: [
+          {
+            text: 'Fachkraft',
+            sentence_fit: 'edit',
+            edit: {start: 90, end: 136, text: 'x'},
+          },
+        ],
+      },
+    };
+    expect(resolveAlternative('Fachkraft', null, stray)).toEqual({
+      text: 'Fachkraft',
+      scope: 'alert',
+    });
+  });
+
+  it('works as before without an alert', () => {
+    expect(resolveAlternative('Fachkraft', null)).toEqual({
+      text: 'Fachkraft',
+      scope: 'alert',
+    });
+  });
+});
+
+describe('which alternatives need the LLM', () => {
+  it('needs it only for a rewrite or an unchecked alternative', () => {
+    const names = alert.data.alternatives
+      .filter(needsRewrite)
+      .map((a: {text: string}) => a.text);
+    expect(names).toEqual(['Fachfrau*Fachmann', 'Expertin']);
+  });
+
+  it('sends only those to /v1.0/rephrase', () => {
+    const body = buildLLMSuggestionBody(alert.data.fullSentence, alert);
+    expect(body.alternatives.map((a) => a.text)).toEqual([
+      'Fachfrau*Fachmann',
+      'Expertin',
+    ]);
+  });
+
+  it.each([
+    ['on_open', true],
+    // An alternative fits, so the LLM waits for the user's choice.
+    ['on_demand', false],
+    ['never', false],
+  ])('asks when the popover opens in %s mode: %s', (mode, expected) => {
+    expect(llmRequestOnOpen(mode, alert.data.alternatives)).toBe(expected);
+  });
+
+  it('asks on opening in on_demand mode when nothing fits', () => {
+    const onlyRewrites = [
+      {text: 'a', sentence_fit: 'rewrite'},
+      {text: 'b'},
+    ] as any;
+    expect(llmRequestOnOpen('on_demand', onlyRewrites)).toBe(true);
+  });
+
+  it.each([
+    ['on_demand', 'Fachfrau*Fachmann', true],
+    ['on_demand', 'Fachkraft', false],
+    ['on_demand', 'Fachmensch', false],
+    // Asked already on opening, or not at all.
+    ['on_open', 'Fachfrau*Fachmann', false],
+    ['never', 'Fachfrau*Fachmann', false],
+  ])('in %s mode, hovering %s asks: %s', (mode, text, expected) => {
+    const alternative = alert.data.alternatives.find(
+      (a: {text: string}) => a.text === text
+    );
+    expect(llmRequestOnHover(mode, alternative)).toBe(expected);
+  });
+
+  it('does not ask when every alternative fits', () => {
+    const fitting = [{text: 'a', sentence_fit: 'fits'}] as any;
+    expect(llmRequestOnOpen('on_open', fitting)).toBe(false);
+  });
+});

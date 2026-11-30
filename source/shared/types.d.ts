@@ -1,6 +1,7 @@
 //API REQUEST/RESPONSE
 import {TxtSentenceNode} from 'sentence-splitter';
 import type {ApiRequestMessage} from './messages';
+import type {AlternativeEdit, SentenceFit} from './alerts';
 
 export interface IRequest {
   url: string;
@@ -262,6 +263,10 @@ export interface IAlternatives {
   male_form?: string;
   female_form?: string;
   url: string;
+  /** See SentenceFit in shared/alerts.ts. */
+  sentence_fit?: SentenceFit;
+  /** The change to the sentence, where `sentence_fit` is `edit`. */
+  edit?: AlternativeEdit;
 }
 
 export interface IImage {

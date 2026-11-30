@@ -55,6 +55,7 @@ export interface RefreshTokenMessage {
 export const API_REQUEST_KINDS = [
   'check',
   'auth',
+  'features',
   'rephrase',
   'ignoreWord',
 ] as const;

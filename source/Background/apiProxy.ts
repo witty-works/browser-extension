@@ -32,7 +32,7 @@ const REQUEST_TIMEOUT_MS = 30_000;
 
 interface Target {
   url: string;
-  method: 'POST' | 'PUT';
+  method: 'GET' | 'POST' | 'PUT';
   body?: string;
   timeout: number;
   /** Aborts the request when the content script cancels it. */
@@ -64,6 +64,12 @@ const targetFor = (
       return {
         url: `${api}v2.0/auth`,
         method: 'POST',
+        timeout: REQUEST_TIMEOUT_MS,
+      };
+    case 'features':
+      return {
+        url: `${api}v2.0/features`,
+        method: 'GET',
         timeout: REQUEST_TIMEOUT_MS,
       };
     case 'ignoreWord':

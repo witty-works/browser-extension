@@ -83,7 +83,11 @@ import {useCheckEventsLogger} from '../shared/ApiServices/useCheckEventsLogger';
 import {useLLMAlternativesCache} from '../shared/ApiServices/useLLMAlternativesCache';
 import {MessageTypes} from '../shared/messages';
 import {useAnalytics} from '../shared/ApiServices/useAnalytics';
-import {REMOVE_ALTERNATIVE, resolveAlternative} from '../shared/alerts';
+import {
+  type LLMRephraseMode,
+  REMOVE_ALTERNATIVE,
+  resolveAlternative,
+} from '../shared/alerts';
 
 const Input: React.FC<{
   element: CustomInputElement;
@@ -809,13 +813,22 @@ const Input: React.FC<{
   // bookkeeping stay with the host.
   const [llmAlternativesEnabled, setLlmAlternativesEnabled] =
     useState<boolean>(false);
+  const [llmRephraseMode, setLlmRephraseMode] =
+    useState<LLMRephraseMode>('on_open');
   const [dashboardAvailable, setDashboardAvailable] = useState<boolean>(true);
 
   useEffect(() => {
     browser.storage.local
       .get(null)
       .then((result) => {
-        setLlmAlternativesEnabled(!!result[StorageKeys.LLM_ALTERNATIVES]);
+        // A build without the rephrase endpoint can't ask the LLM: its
+        // requests would never finish, and the popover would mark
+        // alternatives as rewritten with AI and wait on rewrites forever.
+        setLlmAlternativesEnabled(
+          !!result[StorageKeys.LLM_ALTERNATIVES] &&
+            !!defaultConfig.REPHRASE_ENABLED
+        );
+        setLlmRephraseMode(result[StorageKeys.LLM_REPHRASE_MODE] ?? 'on_open');
         setDashboardAvailable(isDashboardAvailable(result));
       })
       .catch((error) => sendErrorToSentry(error));
@@ -1462,11 +1475,12 @@ const Input: React.FC<{
   const updateTextWithAlternative = (chosen: string) => {
     const isRemoveAlternative = chosen === REMOVE_ALTERNATIVE;
     const alert = selectedAlertRef.current as IAlert;
-    const resolved = resolveAlternative(
+    const node = popoverDataRef.current?.node as Node;
+    let resolved = resolveAlternative(
       chosen,
-      getLLMSuggestions({alert})?.data?.results
+      getLLMSuggestions({alert})?.data?.results,
+      alert
     );
-    const alternative = resolved.text;
 
     let startOffset = alert.startOffset;
     let endOffset = alert.endOffset;
@@ -1474,9 +1488,25 @@ const Input: React.FC<{
     if (resolved.scope === 'sentence') {
       startOffset = alert.data.fullSentence.range[0];
       endOffset = alert.data.fullSentence.range[1];
+    } else if (resolved.scope === 'edit') {
+      // The edit reaches past the flagged text, so it applies only where
+      // the field still holds the checked words in one run of text; else
+      // the plain alternative replaces the flagged text, as before.
+      const from = alert.startOffset + resolved.from;
+      const to = alert.startOffset + resolved.to;
+      const current =
+        isTextArea(element) || isInputText(element)
+          ? element.value
+          : (node?.textContent ?? '');
+      if (from >= 0 && current.slice(from, to) === resolved.original) {
+        startOffset = from;
+        endOffset = to;
+      } else {
+        resolved = resolveAlternative(chosen, null);
+      }
     }
+    const alternative = resolved.text;
 
-    const node = popoverDataRef.current?.node as Node;
     const textLengthDifference = alternative.length - endOffset + startOffset;
     const alertsInParagraph = nodesWithAlertsRef.current.find(
       (nodeWithAlerts) => nodeWithAlerts.node === node
@@ -1715,6 +1745,7 @@ const Input: React.FC<{
             getLLMSuggestions={getLLMSuggestions}
             focusOnOpen={openedViaKeyboardRef.current}
             llmAlternativesEnabled={llmAlternativesEnabled}
+            llmRephraseMode={llmRephraseMode}
             dashboardAvailable={dashboardAvailable}
             ignoreTermPermanently={ignoreTermPermanently}
             onAlternativeAccepted={onAlternativeAccepted}

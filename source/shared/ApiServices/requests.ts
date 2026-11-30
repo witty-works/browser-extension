@@ -7,6 +7,7 @@ import {
 } from '../constants';
 import {TxtSentenceNode} from 'sentence-splitter';
 import {apiLocale} from './apiLocale';
+import {needsRewrite} from '../alerts';
 
 let BASE_URL_API = '';
 let BASE_URL_DASHBOARD = '';
@@ -211,7 +212,8 @@ export const buildLLMSuggestionBody = (
     text: alert.data.text,
     start: alert.absOffset - sentence.range[0],
     gender_separator: alert.data.gender_separator,
-    alternatives: alert.data.alternatives.filter((alt) => !alt.remove),
+    // The others fit as they are or with their edit: no rewrite to pay for.
+    alternatives: alert.data.alternatives.filter(needsRewrite),
     lang: alert.data.language || 'en',
   };
 };
