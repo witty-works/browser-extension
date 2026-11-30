@@ -6,6 +6,7 @@ import {
   llmRequestOnHover,
   llmRequestOnOpen,
   needsRewrite,
+  rephraseModeOf,
   resolveAlternative,
   relocateAlert,
 } from '@witty/core/alerts';
@@ -130,6 +131,22 @@ describe('which alternatives need the LLM', () => {
   it('does not ask when every alternative fits', () => {
     const fitting = [{text: 'a', sentence_fit: 'fits'}] as any;
     expect(llmRequestOnOpen('on_open', fitting)).toBe(false);
+  });
+});
+
+describe('the rephrase mode in /v2.0/features', () => {
+  it.each(['on_demand', 'on_open', 'never'])('reads %s', (mode) => {
+    expect(rephraseModeOf({features: {llm: {available: true, mode}}})).toBe(
+      mode
+    );
+  });
+
+  it.each([
+    ['an API without the field', {features: {llm: {available: true}}}],
+    ['an unknown value', {features: {llm: {mode: 'always'}}}],
+    ['no answer', null],
+  ])('asks on opening for %s', (_, features) => {
+    expect(rephraseModeOf(features)).toBe('on_open');
   });
 });
 

@@ -205,6 +205,17 @@ export const needsRewrite = (alternative: FittingAlternative): boolean =>
 export type LLMRephraseMode = 'on_demand' | 'on_open' | 'never';
 
 /**
+ * The mode in a /v2.0/features response. An API without the field, an
+ * unknown value or no answer keeps the behaviour from before the field:
+ * ask when the popover opens.
+ */
+export const rephraseModeOf = (features: unknown): LLMRephraseMode => {
+  const mode = (features as {features?: {llm?: {mode?: unknown}}} | null)
+    ?.features?.llm?.mode;
+  return mode === 'on_demand' || mode === 'never' ? mode : 'on_open';
+};
+
+/**
  * Whether to ask the LLM when the user turns to `alternative` (hover,
  * focus): in `on_demand` mode, for one that needs a rewrite. `on_open` asked
  * already when the popover opened.

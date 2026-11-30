@@ -31,6 +31,7 @@ import {clearTokens, persistTokens, readTokens} from './tokenStore';
 import {IAuthResponse} from './types';
 import {getActiveDocument} from './activeDocument';
 import {getStorage} from './platform/storage';
+import {rephraseModeOf} from './alerts';
 
 // Moved out so they can be used without the extension APIs; re-exported for
 // existing importers.
@@ -599,13 +600,9 @@ export const updateConfig = (response: IAuthResponse, force = false) => {
  */
 const storeRephraseMode = async (): Promise<void> => {
   const response = await backgroundApiRequest({kind: 'features'});
-  const mode = response.ok
-    ? (response.data as {features?: {llm?: {mode?: unknown}}})?.features?.llm
-        ?.mode
-    : undefined;
   storeInLocalStorage(
     StorageKeys.LLM_REPHRASE_MODE,
-    mode === 'on_demand' || mode === 'never' ? mode : 'on_open'
+    rephraseModeOf(response.ok ? response.data : null)
   );
 };
 

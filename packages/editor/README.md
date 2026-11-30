@@ -85,7 +85,7 @@ For the script tag in a TypeScript project, the same types describe the global: 
 | `onStatus` | none | The check's state (see Status and errors) |
 | `onSettingsChange` | none | Called with the settings when the user changes one, e.g. to store them |
 
-Alternatives that fit the sentence as they are, or with a small change the API makes itself (for example declining the article and adjective before a German noun), are applied without the LLM; the popover previews that change. Only the others are sent for an AI rewrite and marked ✨.
+Alternatives that fit the sentence as they are, or with a small change the API makes itself (for example declining the article and adjective before a German noun), are applied without the LLM; the popover previews that change. Only the others are sent for an AI rewrite and marked ✨. The deployment's `LLM_REPHRASE_MODE` decides when the editor asks for them: when the popover opens; once such an alternative is hovered or focused (or when the popover opens, if none of its alternatives fits); or never. The editor reads it from the public `GET /v2.0/features`, without the key, once AI suggestions are on, and offers AI rewrites only once it has the answer. An API that does not name a mode, refuses the request (a gateway that wants a token on every path) or does not answer within `llmTimeoutMs` means asking when the popover opens.
 
 It returns a handle:
 
