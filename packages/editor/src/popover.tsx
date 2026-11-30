@@ -95,7 +95,9 @@ export class PopoverHost {
   private loadRephraseMode(): void {
     if (this.rephraseModeRequested || !this.options.llmAlternatives()) return;
     this.rephraseModeRequested = true;
-    fetch(`${this.options.endpoint}${FEATURES_PATH}`, {
+    // Not awaited: the popover renders with AI suggestions off until the
+    // mode arrives, and a failed request already resolves to null.
+    void fetch(`${this.options.endpoint}${FEATURES_PATH}`, {
       headers: {Accept: 'application/json'},
       signal: AbortSignal.timeout(this.options.llmTimeoutMs),
     })
