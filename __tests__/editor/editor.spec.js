@@ -49,6 +49,14 @@ test('opens the popover at the cursor with Alt+Shift+W', async ({ page }) => {
   await page.keyboard.press('Home');
   for (let step = 0; step < 5; step += 1)
     await page.keyboard.press('ArrowRight');
+  // ProseMirror takes the caret from the browser's selectionchange event,
+  // which arrives after the key press resolves; pressed before it, the
+  // shortcut finds no alert at the old caret, in "Hey ".
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.handle.editor.view.state.selection.from)
+    )
+    .toBe(6);
   await expect(page.locator(ALTERNATIVE)).toHaveCount(0);
 
   await page.keyboard.press('Alt+Shift+W');
