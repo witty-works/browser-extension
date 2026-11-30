@@ -1,7 +1,7 @@
 import {hashString} from '../hash';
 import {IAlert} from '../types';
 import {useRef} from 'react';
-import {generateAlertId, extractSentenceNode} from '../alerts';
+import {extractSentenceNode, generateAlertId, relocateAlert} from '../alerts';
 import {SentenceSplitterSyntax, split} from 'sentence-splitter';
 
 interface ISentenceCache {
@@ -38,8 +38,9 @@ export const useSentenceCache = () => {
             // Use shared utility to extract TxtSentenceNode
             const sentenceNode = extractSentenceNode(sentence);
             if (!sentenceNode) return null;
+            // The edits and absOffset move with the sentence.
             return {
-              ...alert,
+              ...relocateAlert(alert, sentenceNode),
               id: generateAlertId(
                 alert.data.text,
                 alert.data.category,
@@ -48,10 +49,6 @@ export const useSentenceCache = () => {
               ),
               startOffset,
               endOffset,
-              data: {
-                ...alert.data,
-                fullSentence: sentenceNode,
-              },
             };
           })
           .filter(Boolean);

@@ -84,6 +84,23 @@ describe('resultsBySentence', () => {
     ]);
   });
 
+  it("moves an alternative's edit with its result", () => {
+    const withEdit = {
+      ...result(15, 23),
+      alternatives: [
+        {text: 'chair', edit: {start: 11, end: 23, text: 'The chair'}},
+      ],
+    } as unknown as ICheckResponseResult;
+
+    const [moved] = resultsBySentence(batch, [withEdit]).get(second)!;
+
+    expect(moved.alternatives?.[0].edit).toEqual({
+      start: 0,
+      end: 12,
+      text: 'The chair',
+    });
+  });
+
   it('drops a result that spans two sentences', () => {
     const bySentence = resultsBySentence(batch, [result(4, 15)]);
     expect([...bySentence.values()].flat()).toEqual([]);

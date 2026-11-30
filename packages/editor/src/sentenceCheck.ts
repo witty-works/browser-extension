@@ -1,5 +1,7 @@
 import {SentenceSplitterSyntax, split} from 'sentence-splitter';
 
+import {shiftEdits} from '@witty/core/alerts';
+
 import type {ICheckResponseResult} from './checkClient';
 
 /**
@@ -122,6 +124,8 @@ export const resultsBySentence = (
       ...result,
       start: result.start - part.offset,
       end: result.end - part.offset,
+      // An alternative's edit counts from the same text as the result.
+      alternatives: shiftEdits(result.alternatives, -part.offset),
     });
   }
   return bySentence;
