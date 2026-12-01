@@ -386,7 +386,10 @@ test.describe('Alternatives that fit the sentence', () => {
     await openPopoverForWord(page, 'Fachmann');
 
     const titles = await buttonTitles(page);
-    expect(titles['Fachfrau*Fachmann']).toBe('Fachfrau*Fachmann');
+    // It says the sentence needs rephrasing, by the user rather than by AI.
+    expect(titles['Fachfrau*Fachmann, Rephrase the sentence to match']).toBe(
+      'Fachfrau*Fachmann (Rephrase the sentence to match)'
+    );
     // And previews show, with no LLM answer to wait for.
     const focused = await focusAlternative(page, 'Fachkraft');
     expect(focused.shown).toHaveLength(1);

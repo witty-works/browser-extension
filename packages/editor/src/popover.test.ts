@@ -41,6 +41,8 @@ let featuresHeaders: Record<string, string>[];
 let featuresGate: Promise<void>;
 /** /v2.0/features does not get through, as offline or refused by CORS. */
 let featuresFail: boolean;
+/** Changes the canned /v2.4/check response before it is sent. */
+let adjustCheck: (response: any) => any;
 
 beforeEach(() => {
   trust.synthetic = true;
@@ -53,6 +55,7 @@ beforeEach(() => {
   featuresHeaders = [];
   featuresGate = Promise.resolve();
   featuresFail = false;
+  adjustCheck = (response) => response;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: RequestInit) => {
@@ -72,7 +75,9 @@ beforeEach(() => {
         return rephrase();
       }
       const {text} = JSON.parse(String(init.body));
-      return new Response(JSON.stringify(checkResponse(text)), {status: 200});
+      return new Response(JSON.stringify(adjustCheck(checkResponse(text))), {
+        status: 200,
+      });
     })
   );
 });
@@ -249,7 +254,10 @@ const alternativeButton = (label: string) =>
     ...document.querySelectorAll<HTMLButtonElement>(
       '.witty-works-ext-wittyworks-popover-alternative-btn'
     ),
-  ].find((button) => button.textContent === label);
+  ].find(
+    // Without the marker a button may end with (✨ AI rewrite, ✎ by hand).
+    (button) => button.textContent?.replace(/ [✨✎]$/u, '') === label
+  );
 
 describe('applying from the popover', () => {
   it('replaces the word, closes the popover, and undoes in one step', async () => {
@@ -415,6 +423,71 @@ describe('alternatives that fit the sentence', () => {
     await vi.waitFor(() =>
       expect(editor.getText()).toBe('Wir suchen eine erfahrene Fachkraft.')
     );
+  });
+
+  it('without AI rewrites, says which alternatives need the sentence rephrased', async () => {
+    const editor = mountGerman({llmAlternatives: false});
+    await vi.waitFor(() => expect(lastAlertCount()).toBe(1));
+
+    openPopoverOn(editor, 'Fachmann', GERMAN_TEXT);
+    await vi.waitFor(() =>
+      expect(alternativeButton('Fachfrau*Fachmann')).toBeDefined()
+    );
+    const rewrite = alternativeButton('Fachfrau*Fachmann')!;
+    expect(rewrite.title).toBe(
+      'Fachfrau*Fachmann (Rephrase the sentence to match)'
+    );
+    expect(rewrite.getAttribute('aria-label')).toBe(
+      'Fachfrau*Fachmann, Rephrase the sentence to match'
+    );
+    // Seen on the button too, as touch users get no hover.
+    expect(rewrite.textContent).toContain('✎');
+    // One the rules fit or edit needs no rephrasing.
+    expect(alternativeButton('Fachkraft')!.title).toBe('Fachkraft');
+    expect(alternativeButton('Fachkraft')!.textContent).not.toContain('✎');
+  });
+
+  it('an inspiration the API made from a rewrite says so, even with AI on', async () => {
+    adjustCheck = (canned) => {
+      // A copy: the canned alerts are shared with the other tests.
+      const response = structuredClone(canned);
+      for (const result of response.results) {
+        for (const alternative of result.alternatives ?? []) {
+          if (alternative.text === 'Fachfrau*Fachmann') {
+            alternative.inspiration = true;
+            alternative.context = '💡';
+          }
+        }
+      }
+      return response;
+    };
+    const editor = mountGerman({llmAlternatives: true});
+    await vi.waitFor(() => expect(lastAlertCount()).toBe(1));
+
+    openPopoverOn(editor, 'Fachmann', GERMAN_TEXT);
+    await vi.waitFor(() =>
+      expect(alternativeButton('Fachfrau*Fachmann')).toBeDefined()
+    );
+    const inspiration = alternativeButton('Fachfrau*Fachmann')!;
+    expect(inspiration.title).toBe(
+      'Fachfrau*Fachmann (Rephrase the sentence to match)'
+    );
+    expect(inspiration.textContent).not.toContain('✨');
+    // No preview of the sentence with the word swapped in, which would be
+    // wrong; the note shows on focus instead.
+    expect(inspiration.getAttribute('aria-describedby')).toBeNull();
+    inspiration.focus();
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain(
+        'Rephrase the sentence to match'
+      )
+    );
+    // And it is not sent to the LLM, which the API will not ask for it.
+    expect(
+      rephraseBodies.flatMap((body: any) =>
+        (body.alternatives ?? []).map((a: {text: string}) => a.text)
+      )
+    ).not.toContain('Fachfrau*Fachmann');
   });
 
   it('applies the edit at the right place once the sentence has moved', async () => {
