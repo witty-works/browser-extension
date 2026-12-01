@@ -41,6 +41,7 @@ import {computeDiff} from '../../shared/diff';
 import {
   type LLMRephraseMode,
   needsRewrite,
+  rephraseByHand,
   resolveAlternative,
 } from '../../shared/alerts';
 import type {LLMAlternativesCacheValue} from '../../shared/ApiServices/llmAlternativesService';
@@ -363,6 +364,16 @@ const HighlightPopover: React.FC<PopoverProps> = ({
               <div>{explanationText}</div>
             </>
           );
+        } else if (marksRephraseByHand(alternative)) {
+          explanation = (
+            <>
+              <div>
+                <span aria-hidden='true'>{'✎ '}</span>
+                {t('rephraseByHand')}
+              </div>
+              <div>{explanationText}</div>
+            </>
+          );
         }
         return (
           <div
@@ -392,13 +403,23 @@ const HighlightPopover: React.FC<PopoverProps> = ({
     // Keeps room for the rewrite notice, which is taller than a preview, so
     // the alternatives below don't move when a request starts under the
     // pointer (on demand) or ends.
-    if (data.alert.data.alternatives.some(marksRewrite)) {
+    if (
+      data.alert.data.alternatives.some(
+        (alternative) =>
+          marksRewrite(alternative) || marksRephraseByHand(alternative)
+      )
+    ) {
       allAlternatives.push(
         <div
           key='rewrite-notice-space'
           style={{visibility: 'hidden', gridArea: '1 / 1'}}
         >
-          <div>{'✨ ' + t('rewritesSentence')}</div>
+          {/* The longer of the two notes, which differ by language. */}
+          <div>
+            {[`✨ ${t('rewritesSentence')}`, `✎ ${t('rephraseByHand')}`].reduce(
+              (longest, note) => (note.length > longest.length ? note : longest)
+            )}
+          </div>
           <div>{explanationText}</div>
         </div>
       );
@@ -416,8 +437,11 @@ const HighlightPopover: React.FC<PopoverProps> = ({
    * the API says it fits or carries the rules' edit, which need no LLM.
    */
   const hasPreview = (alternative: IAlternatives): boolean =>
-    (!!llmAlternativesResponse && !llmAlternativesResponse.loading) ||
-    (!!alternative.sentence_fit && !needsRewrite(alternative));
+    // The sentence with the word swapped in would be wrong; the note says
+    // what to do instead.
+    !marksRephraseByHand(alternative) &&
+    ((!!llmAlternativesResponse && !llmAlternativesResponse.loading) ||
+      (!!alternative.sentence_fit && !needsRewrite(alternative)));
 
   /**
    * The id of the preview for the alternative at `index`, once there is one:
@@ -439,6 +463,24 @@ const HighlightPopover: React.FC<PopoverProps> = ({
     llmRephraseMode !== 'never' &&
     !!alternative.sentence_fit &&
     needsRewrite(alternative);
+
+  /**
+   * Whether `alternative` fits only once the user rephrases the sentence,
+   * which the button then says: no AI rewrites it here, and its text alone
+   * would leave the sentence wrong.
+   */
+  const marksRephraseByHand = (alternative: IAlternatives): boolean =>
+    rephraseByHand(
+      alternative,
+      llmAlternativesEnabled && llmRephraseMode !== 'never'
+    );
+
+  /** The note on a button, after its text, if it has one. */
+  const buttonNote = (alternative: IAlternatives): string | null => {
+    if (marksRewrite(alternative)) return t('rewritesSentence');
+    if (marksRephraseByHand(alternative)) return t('rephraseByHand');
+    return null;
+  };
 
   const renderExplanation = (alternative: IAlternatives) => {
     let rephrasing = llmAlternativesResponse?.data?.results?.get(
@@ -848,13 +890,13 @@ const HighlightPopover: React.FC<PopoverProps> = ({
                       onKeyDown={alternativeKeyDown(alternative.text)}
                       aria-describedby={previewIdFor(index, alternative)}
                       aria-label={
-                        marksRewrite(alternative)
-                          ? `${alternative.text}, ${t('rewritesSentence')}`
+                        buttonNote(alternative)
+                          ? `${alternative.text}, ${buttonNote(alternative)}`
                           : alternative.text
                       }
                       title={
-                        marksRewrite(alternative)
-                          ? `${alternative.text} (${t('rewritesSentence')})`
+                        buttonNote(alternative)
+                          ? `${alternative.text} (${buttonNote(alternative)})`
                           : alternative.text
                       }
                     >
@@ -865,6 +907,14 @@ const HighlightPopover: React.FC<PopoverProps> = ({
                           aria-hidden='true'
                         >
                           {' ✨'}
+                        </span>
+                      )}
+                      {marksRephraseByHand(alternative) && (
+                        <span
+                          className='witty-works-ext-rewrite-marker'
+                          aria-hidden='true'
+                        >
+                          {' ✎'}
                         </span>
                       )}
                     </button>

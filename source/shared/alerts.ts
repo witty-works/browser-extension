@@ -41,6 +41,7 @@ export interface AlternativeEdit {
 interface FittingAlternative {
   text: string;
   remove?: boolean;
+  inspiration?: boolean;
   sentence_fit?: SentenceFit;
   edit?: AlternativeEdit;
 }
@@ -194,12 +195,32 @@ const editFor = (
 
 /**
  * Whether picking `alternative` needs an LLM rewrite of the sentence: the
- * API says so, or it did not check it. A removal never does.
+ * API says so, or it did not check it. A removal never does, and neither
+ * does an inspiration: the API makes a rewrite one when it will not rewrite
+ * the sentence for this request (see `rephraseByHand`).
  */
 export const needsRewrite = (alternative: FittingAlternative): boolean =>
   !alternative.remove &&
+  !alternative.inspiration &&
   alternative.sentence_fit !== 'fits' &&
   alternative.sentence_fit !== 'edit';
+
+/**
+ * Whether `alternative` fits only once the user rephrases the sentence: the
+ * API judged it a rewrite, and no AI rewrites it here. That is so where
+ * `aiRewrites` is false (AI suggestions off, or `llm.mode` "never"), and for
+ * an inspiration whatever the client believes: the API sends a rewrite as
+ * one when it will not rewrite the sentence for this request
+ * (UNFIXED_ALTERNATIVES_AS_INSPIRATION). An alternative the API did not judge
+ * may fit, so it is not marked.
+ */
+export const rephraseByHand = (
+  alternative: FittingAlternative,
+  aiRewrites: boolean
+): boolean =>
+  (!aiRewrites || !!alternative.inspiration) &&
+  !alternative.remove &&
+  alternative.sentence_fit === 'rewrite';
 
 /** When a client asks /v1.0/rephrase, from /v2.0/features (`llm.mode`). */
 export type LLMRephraseMode = 'on_demand' | 'on_open' | 'never';

@@ -6,6 +6,7 @@ import {
   llmRequestOnHover,
   llmRequestOnOpen,
   needsRewrite,
+  rephraseByHand,
   rephraseModeOf,
   resolveAlternative,
   relocateAlert,
@@ -87,6 +88,28 @@ describe('which alternatives need the LLM', () => {
       .filter(needsRewrite)
       .map((a: {text: string}) => a.text);
     expect(names).toEqual(['Fachfrau*Fachmann', 'Expertin']);
+  });
+
+  it('leaves a rewrite to the user only where no AI rewrites it', () => {
+    const byHand = (aiRewrites: boolean) =>
+      alert.data.alternatives
+        .filter((a: any) => rephraseByHand(a, aiRewrites))
+        .map((a: {text: string}) => a.text);
+    // Only what the API judged a rewrite: an unchecked alternative may fit.
+    expect(byHand(false)).toEqual(['Fachfrau*Fachmann']);
+    expect(byHand(true)).toEqual([]);
+  });
+
+  it('leaves an inspiration the API made from a rewrite to the user', () => {
+    // The API sends one when it will not rewrite the sentence for this
+    // request, whatever the client believes about AI suggestions.
+    const inspiration = {
+      text: 'Fachfrau*Fachmann',
+      inspiration: true,
+      sentence_fit: 'rewrite',
+    } as any;
+    expect(needsRewrite(inspiration)).toBe(false);
+    expect(rephraseByHand(inspiration, true)).toBe(true);
   });
 
   it('sends only those to /v1.0/rephrase', () => {
