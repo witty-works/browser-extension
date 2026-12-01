@@ -409,17 +409,17 @@ const HighlightPopover: React.FC<PopoverProps> = ({
           marksRewrite(alternative) || marksRephraseByHand(alternative)
       )
     ) {
+      const rewriteNote = `✨ ${t('rewritesSentence')}`;
+      const rephraseNote = `✎ ${t('rephraseByHand')}`;
+      const longerNote =
+        rewriteNote.length >= rephraseNote.length ? rewriteNote : rephraseNote;
       allAlternatives.push(
         <div
           key='rewrite-notice-space'
           style={{visibility: 'hidden', gridArea: '1 / 1'}}
         >
           {/* The longer of the two notes, which differ by language. */}
-          <div>
-            {[`✨ ${t('rewritesSentence')}`, `✎ ${t('rephraseByHand')}`].reduce(
-              (longest, note) => (note.length > longest.length ? note : longest)
-            )}
-          </div>
+          <div>{longerNote}</div>
           <div>{explanationText}</div>
         </div>
       );
