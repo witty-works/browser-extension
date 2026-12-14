@@ -1,6 +1,6 @@
 {
   "name": "witty",
-  "version": "2.8.0",
+  "version": "2.9.0-beta.1",
   "description": "Witty - inclusive writing assistant",
   "private": true,
   "workspaces": ["packages/*"],
