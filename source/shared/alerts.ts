@@ -226,15 +226,23 @@ export const rephraseByHand = (
 export type LLMRephraseMode = 'on_demand' | 'on_open' | 'never';
 
 /**
+ * A rephrase mode read from a response or from storage. A missing or unknown
+ * value keeps the behaviour from before the mode existed: ask when the
+ * popover opens.
+ */
+export const asRephraseMode = (mode: unknown): LLMRephraseMode =>
+  mode === 'on_demand' || mode === 'never' ? mode : 'on_open';
+
+/**
  * The mode in a /v2.0/features response. An API without the field, an
  * unknown value or no answer keeps the behaviour from before the field:
  * ask when the popover opens.
  */
-export const rephraseModeOf = (features: unknown): LLMRephraseMode => {
-  const mode = (features as {features?: {llm?: {mode?: unknown}}} | null)
-    ?.features?.llm?.mode;
-  return mode === 'on_demand' || mode === 'never' ? mode : 'on_open';
-};
+export const rephraseModeOf = (features: unknown): LLMRephraseMode =>
+  asRephraseMode(
+    (features as {features?: {llm?: {mode?: unknown}}} | null)?.features?.llm
+      ?.mode
+  );
 
 /**
  * Whether to ask the LLM when the user turns to `alternative` (hover,
