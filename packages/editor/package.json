@@ -68,12 +68,12 @@
     }
   },
   "devDependencies": {
-    "@tiptap/core": "3.35.1",
-    "@tiptap/pm": "3.35.1",
-    "@tiptap/starter-kit": "3.35.1",
+    "@tiptap/core": "3.35.2",
+    "@tiptap/pm": "3.35.2",
+    "@tiptap/starter-kit": "3.35.2",
     "@vitest/coverage-v8": "5.1.2",
     "happy-dom": "21.0.4",
-    "vite": "8.4.1",
+    "vite": "8.4.3",
     "vite-plugin-css-injected-by-js": "5.0.3",
     "vite-plugin-svgr": "5.2.0",
     "vitest": "5.1.2"
