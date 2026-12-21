@@ -81,10 +81,15 @@ const storageChange = (changes: Record<string, Storage.StorageChange>) => {
         break;
       case StorageKeys.CHECK_ENDPOINT_SUCCESS:
         // If check endpoint becomes false, show login. If it becomes true, re-render popup.
-        !change.newValue ? renderUserNotLoggedIn() : renderPopup();
+        // renderPopup reports its own errors, so its promise is not awaited.
+        if (change.newValue) {
+          void renderPopup();
+        } else {
+          renderUserNotLoggedIn();
+        }
         break;
       case StorageKeys.ORGANIZATION_DOMAINS:
-        renderPopup();
+        void renderPopup();
         break;
     }
   }

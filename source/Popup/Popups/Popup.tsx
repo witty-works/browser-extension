@@ -282,9 +282,11 @@ const Popup: React.FC<PopupProps> = ({appId, domain, isLocked}: PopupProps) => {
       if (isTokenRefused(response.status)) {
         setUpdatingDashboardFailed(true);
         setEnabled({enabled: !enabled.enabled, updateDashboard: false});
-        browser.alarms.create('resetUpdatingDashboardFailedAlarm', {
-          delayInMinutes: 3 / 60,
-        }); // 3000 ms in minutes
+        browser.alarms
+          .create('resetUpdatingDashboardFailedAlarm', {
+            delayInMinutes: 3 / 60, // 3000 ms in minutes
+          })
+          .catch(onStorageError);
         browser.alarms.onAlarm.addListener((alarm) => {
           if (alarm.name === 'resetUpdatingDashboardFailedAlarm') {
             setUpdatingDashboardFailed(false);
