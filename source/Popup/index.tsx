@@ -16,7 +16,7 @@ import {initI18n} from '../i18n/i18n';
 import {takeSignOutStartedHere} from './signOutFocus';
 import {registerStorage} from '../shared/platform/storage';
 import {webextensionStorage} from '../shared/platform/webextensionStorage';
-import {asDomains, asString} from '../shared/storageValues';
+import {asDomains, asString, isOrgLocked} from '../shared/storageValues';
 
 registerStorage(webextensionStorage);
 initI18n();
@@ -41,14 +41,8 @@ const renderPopup = async () => {
         domain = '';
       }
 
-      const organizationDomains = asDomains(
-        result[StorageKeys.ORGANIZATION_DOMAINS]
-      );
       if (
-        (organizationDomains?.type === 'deny' &&
-          organizationDomains.list.includes(domain)) ||
-        (organizationDomains?.type === 'allow' &&
-          !organizationDomains.list.includes(domain))
+        isOrgLocked(asDomains(result[StorageKeys.ORGANIZATION_DOMAINS]), domain)
       ) {
         isLocked = true;
       }

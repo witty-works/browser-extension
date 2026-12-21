@@ -8,6 +8,7 @@ import {
   asNumber,
   asString,
   asStringList,
+  isOrgLocked,
   isRecord,
 } from '@witty/core/storageValues';
 
@@ -78,11 +79,48 @@ describe('a stored domain list', () => {
     });
   });
 
-  it('is undefined without its type or list', () => {
-    expect(asDomains({type: 'deny'})).toBeUndefined();
+  it('has an empty list when its type has no list', () => {
+    expect(asDomains({type: 'allow'})).toEqual({type: 'allow', list: []});
+    expect(asDomains({type: 'deny', list: 'a.com'})).toEqual({
+      type: 'deny',
+      list: [],
+    });
+  });
+
+  it('is undefined without its type', () => {
     expect(asDomains({list: ['a.com']})).toBeUndefined();
     expect(asDomains(['a.com'])).toBeUndefined();
     expect(asDomains(null)).toBeUndefined();
+  });
+});
+
+describe('whether the organisation locks a domain', () => {
+  it('locks a domain missing from an allow list', () => {
+    expect(isOrgLocked({type: 'allow', list: ['a.com']}, 'b.com')).toBe(true);
+  });
+
+  it('leaves a domain on an allow list open', () => {
+    expect(isOrgLocked({type: 'allow', list: ['a.com']}, 'a.com')).toBe(false);
+  });
+
+  it('locks every domain when an allow list has no list', () => {
+    expect(isOrgLocked(asDomains({type: 'allow'}), 'a.com')).toBe(true);
+  });
+
+  it('locks a domain on a deny list', () => {
+    expect(isOrgLocked({type: 'deny', list: ['a.com']}, 'a.com')).toBe(true);
+  });
+
+  it('leaves a domain missing from a deny list open', () => {
+    expect(isOrgLocked({type: 'deny', list: ['a.com']}, 'b.com')).toBe(false);
+  });
+
+  it('locks nothing when a deny list has no list', () => {
+    expect(isOrgLocked(asDomains({type: 'deny'}), 'a.com')).toBe(false);
+  });
+
+  it('locks nothing without a domain list', () => {
+    expect(isOrgLocked(undefined, 'a.com')).toBe(false);
   });
 });
 

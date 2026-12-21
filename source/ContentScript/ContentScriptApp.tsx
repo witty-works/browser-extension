@@ -43,6 +43,7 @@ import {
   asDomains,
   asString,
   asStringList,
+  isOrgLocked,
 } from '../shared/storageValues';
 import renderNotificationToTop from '../Notifications/renderNotification';
 import {createHighlightHost, isHighlightHost} from './shadowHosts';
@@ -408,17 +409,14 @@ const ContentScriptApp: React.FC = () => {
       .then((result) => {
         const addedInputsMap = new Map();
 
-        const organizationDomains = asDomains(
-          result[StorageKeys.ORGANIZATION_DOMAINS]
-        );
-        const disabledDomains = [
-          ...asStringList(result[StorageKeys.DOMAINS]),
-          ...((organizationDomains?.type === 'deny' &&
-            organizationDomains.list) ||
-            []), //could be something wrong here, what if its an allow list?
-        ];
         const domain = getDomainWithoutSubdomain(window.location.hostname);
-        if (!disabledDomains.includes(domain)) {
+        const isDisabled =
+          asStringList(result[StorageKeys.DOMAINS]).includes(domain) ||
+          isOrgLocked(
+            asDomains(result[StorageKeys.ORGANIZATION_DOMAINS]),
+            domain
+          );
+        if (!isDisabled) {
           //> 1 prevents issues when starting with empty doc
           if (isGoogleDocs() && inputsRef.current.length > 1) {
             //remove any input that does not contain <g> as a child

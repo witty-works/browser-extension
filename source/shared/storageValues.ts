@@ -25,11 +25,26 @@ export const asStringList = (value: unknown): string[] =>
     ? value.filter((entry): entry is string => typeof entry === 'string')
     : [];
 
-/** A stored `{type, list}` domain list, or undefined if it has another shape. */
+/**
+ * A stored `{type, list}` domain list, or undefined without a type. A type
+ * without a list gets an empty one, so a malformed allow list locks every
+ * domain rather than none (isOrgLocked).
+ */
 export const asDomains = (value: unknown): IDomains | undefined =>
-  isRecord(value) && typeof value.type === 'string' && Array.isArray(value.list)
+  isRecord(value) && typeof value.type === 'string'
     ? {type: value.type, list: asStringList(value.list)}
     : undefined;
+
+/**
+ * Whether the organisation's domain list switches Witty off on `domain`: it is
+ * on a deny list, or missing from an allow list.
+ */
+export const isOrgLocked = (
+  domains: IDomains | undefined,
+  domain: string
+): boolean =>
+  (domains?.type === 'deny' && domains.list.includes(domain)) ||
+  (domains?.type === 'allow' && !domains.list.includes(domain));
 
 /**
  * A PostHog invite flag payload: whether the invite is on, and after how many

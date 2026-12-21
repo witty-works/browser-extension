@@ -29,7 +29,12 @@ import {v4 as uuidv4} from 'uuid';
 import {isMicrosoftOnline} from '../shared/DOMutils';
 import {registerStorage} from '../shared/platform/storage';
 import {webextensionStorage} from '../shared/platform/webextensionStorage';
-import {asDomains, asString, asStringList} from '../shared/storageValues';
+import {
+  asDomains,
+  asString,
+  asStringList,
+  isOrgLocked,
+} from '../shared/storageValues';
 
 registerStorage(webextensionStorage);
 initI18n();
@@ -51,13 +56,10 @@ const storageChange = (
     }
 
     if (item === StorageKeys.ORGANIZATION_DOMAINS) {
-      const orgDomains = asDomains(change.newValue);
-      const isOnOrgDomainList =
-        (orgDomains?.type === 'deny' &&
-          orgDomains.list.includes(currentDomain)) ||
-        (orgDomains?.type === 'allow' &&
-          !orgDomains.list.includes(currentDomain));
-      customRender(!isOnOrgDomainList, scriptId);
+      customRender(
+        !isOrgLocked(asDomains(change.newValue), currentDomain),
+        scriptId
+      );
     }
   }
 };
@@ -105,10 +107,10 @@ const initialize = () => {
   browser.storage.local
     .get(null)
     .then((result) => {
-      const orgDomains = asDomains(result[StorageKeys.ORGANIZATION_DOMAINS]);
-      const isOnOrgDomainList =
-        (orgDomains?.type === 'deny' && orgDomains.list.includes(domain)) ||
-        (orgDomains?.type === 'allow' && !orgDomains.list.includes(domain));
+      const isOnOrgDomainList = isOrgLocked(
+        asDomains(result[StorageKeys.ORGANIZATION_DOMAINS]),
+        domain
+      );
 
       const isOnPersonalDomainList = asStringList(
         result[StorageKeys.DOMAINS]
