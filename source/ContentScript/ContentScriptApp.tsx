@@ -412,7 +412,7 @@ const ContentScriptApp: React.FC = () => {
           result[StorageKeys.ORGANIZATION_DOMAINS]
         );
         const disabledDomains = [
-          ...(asDomains(result[StorageKeys.DOMAINS])?.list || []),
+          ...asStringList(result[StorageKeys.DOMAINS]),
           ...((organizationDomains?.type === 'deny' &&
             organizationDomains.list) ||
             []), //could be something wrong here, what if its an allow list?
