@@ -3,7 +3,7 @@ import {
   SENTRY_PRIVACY_OPTIONS,
   sentryIntegrations,
 } from '../shared/sentryOptions';
-import {browser, Storage} from 'webextension-polyfill-ts';
+import browser, {type Storage} from 'webextension-polyfill';
 import {
   resolveBaseUrl,
   StorageKeys,
@@ -29,21 +29,19 @@ import {v4 as uuidv4} from 'uuid';
 import {isMicrosoftOnline} from '../shared/DOMutils';
 import {registerStorage} from '../shared/platform/storage';
 import {webextensionStorage} from '../shared/platform/webextensionStorage';
+import {asDomains, asString, asStringList} from '../shared/storageValues';
 
 registerStorage(webextensionStorage);
 initI18n();
 
-const handleDomainsFromDashboard = (
-  newValue: string | string[],
-  scriptId: string
-) => {
+const handleDomainsFromDashboard = (newValue: unknown, scriptId: string) => {
   const currentDomain = getDomainWithoutSubdomain(window.location.hostname);
-  const currentDomainOnList = newValue?.includes(currentDomain);
+  const currentDomainOnList = asStringList(newValue).includes(currentDomain);
   customRender(!currentDomainOnList, scriptId);
 };
 
 const storageChange = (
-  changes: {[x: string]: Storage.StorageChange | {newValue: any}},
+  changes: Record<string, Storage.StorageChange>,
   scriptId: string
 ) => {
   const currentDomain = getDomainWithoutSubdomain(window.location.hostname);
@@ -53,12 +51,12 @@ const storageChange = (
     }
 
     if (item === StorageKeys.ORGANIZATION_DOMAINS) {
-      const orgDomains = change.newValue;
+      const orgDomains = asDomains(change.newValue);
       const isOnOrgDomainList =
         (orgDomains?.type === 'deny' &&
-          orgDomains.list?.includes(currentDomain)) ||
+          orgDomains.list.includes(currentDomain)) ||
         (orgDomains?.type === 'allow' &&
-          !orgDomains.list?.includes(currentDomain));
+          !orgDomains.list.includes(currentDomain));
       customRender(!isOnOrgDomainList, scriptId);
     }
   }
@@ -83,11 +81,11 @@ const initialize = () => {
     browser.storage.local
       .get(null)
       .then((result) => {
-        const wittyTeam = result[StorageKeys.TEAM_NAME];
+        const wittyTeam = asString(result[StorageKeys.TEAM_NAME]);
         wittyIsInstalledElement.setAttribute('extension-team', wittyTeam);
 
         const apiEndpoint =
-          result[StorageKeys.API_ENDPOINT_KEY] || DefaultBaseUrlKey;
+          asString(result[StorageKeys.API_ENDPOINT_KEY]) || DefaultBaseUrlKey;
         registerCustomEndpointFromStorage(result);
         setBaseUrls(apiEndpoint);
 
@@ -107,13 +105,14 @@ const initialize = () => {
   browser.storage.local
     .get(null)
     .then((result) => {
-      const orgDomains = result[StorageKeys.ORGANIZATION_DOMAINS];
+      const orgDomains = asDomains(result[StorageKeys.ORGANIZATION_DOMAINS]);
       const isOnOrgDomainList =
-        (orgDomains?.type === 'deny' && orgDomains.list?.includes(domain)) ||
-        (orgDomains?.type === 'allow' && !orgDomains.list?.includes(domain));
+        (orgDomains?.type === 'deny' && orgDomains.list.includes(domain)) ||
+        (orgDomains?.type === 'allow' && !orgDomains.list.includes(domain));
 
-      const isOnPersonalDomainList =
-        result[StorageKeys.DOMAINS]?.includes(domain);
+      const isOnPersonalDomainList = asStringList(
+        result[StorageKeys.DOMAINS]
+      ).includes(domain);
       const shouldDisable =
         isOnOrgDomainList ||
         isOnPersonalDomainList ||

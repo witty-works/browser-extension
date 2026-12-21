@@ -1,5 +1,5 @@
 import defaultConfig from '../witty.config.json';
-import browser from 'webextension-polyfill';
+import browser, {type Storage} from 'webextension-polyfill';
 import {
   getDomainWithoutSubdomain,
   makeAuthRequest,
@@ -16,6 +16,7 @@ import {initI18n} from '../i18n/i18n';
 import {takeSignOutStartedHere} from './signOutFocus';
 import {registerStorage} from '../shared/platform/storage';
 import {webextensionStorage} from '../shared/platform/webextensionStorage';
+import {asDomains, asString} from '../shared/storageValues';
 
 registerStorage(webextensionStorage);
 initI18n();
@@ -29,7 +30,7 @@ const renderPopup = async () => {
         return;
       }
 
-      const appId = result[StorageKeys.APP_ID];
+      const appId = asString(result[StorageKeys.APP_ID]);
       let isLocked = false;
       let domain = getDomainWithoutSubdomain(window.location.hostname);
       if (
@@ -40,11 +41,14 @@ const renderPopup = async () => {
         domain = '';
       }
 
+      const organizationDomains = asDomains(
+        result[StorageKeys.ORGANIZATION_DOMAINS]
+      );
       if (
-        (result[StorageKeys.ORGANIZATION_DOMAINS]?.type === 'deny' &&
-          result[StorageKeys.ORGANIZATION_DOMAINS]?.list?.includes(domain)) ||
-        (result[StorageKeys.ORGANIZATION_DOMAINS]?.type === 'allow' &&
-          !result[StorageKeys.ORGANIZATION_DOMAINS]?.list.includes(domain))
+        (organizationDomains?.type === 'deny' &&
+          organizationDomains.list.includes(domain)) ||
+        (organizationDomains?.type === 'allow' &&
+          !organizationDomains.list.includes(domain))
       ) {
         isLocked = true;
       }
@@ -74,18 +78,16 @@ const renderPopup = async () => {
     });
 };
 
-const storageChange = (changes: any) => {
-  const changedItems = Object.keys(changes);
-  for (const item of changedItems) {
+const storageChange = (changes: Record<string, Storage.StorageChange>) => {
+  for (const [item, change] of Object.entries(changes)) {
     switch (item) {
       case StorageKeys.SIGNED_IN:
         // Signed out from the popup: focus goes to sign-in.
-        !changes[item].newValue &&
-          renderUserNotLoggedIn(takeSignOutStartedHere());
+        !change.newValue && renderUserNotLoggedIn(takeSignOutStartedHere());
         break;
       case StorageKeys.CHECK_ENDPOINT_SUCCESS:
         // If check endpoint becomes false, show login. If it becomes true, re-render popup.
-        !changes[item].newValue ? renderUserNotLoggedIn() : renderPopup();
+        !change.newValue ? renderUserNotLoggedIn() : renderPopup();
         break;
       case StorageKeys.ORGANIZATION_DOMAINS:
         renderPopup();

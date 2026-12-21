@@ -22,6 +22,7 @@ import Star from '../../assets/icons/popup/star.svg';
 import {logTypes, useLog} from '../../shared/customHooks/useLog';
 import {sendErrorToSentry} from '../../shared/errorUtils';
 import {addBadge} from '../../shared/utils';
+import {asString} from '../../shared/storageValues';
 
 interface PopupLoginProps {
   /** Right after a sign-out: the sign-out button is gone, so focus moves
@@ -55,9 +56,7 @@ const PopupLogin: React.FC<PopupLoginProps> = ({focusSignIn = false}) => {
       .then((result) => {
         registerCustomEndpointFromStorage(result);
         setUrls(
-          result[StorageKeys.API_ENDPOINT_KEY]
-            ? result[StorageKeys.API_ENDPOINT_KEY]
-            : DefaultBaseUrlKey
+          asString(result[StorageKeys.API_ENDPOINT_KEY]) || DefaultBaseUrlKey
         );
       })
       .catch(onStorageError);

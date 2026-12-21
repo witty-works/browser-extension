@@ -28,6 +28,7 @@ import {logTypes, useLog} from '../../shared/customHooks/useLog';
 import {useAnalytics} from '../../shared/ApiServices/useAnalytics';
 import {isTrustedEvent} from '../../shared/trustedEvent';
 import {containsFocus, eventIsInside} from '../../shared/DOMutils';
+import {asString} from '../../shared/storageValues';
 
 export interface PopoverData {
   index: number;
@@ -94,9 +95,7 @@ const HighlightPopoverNotSignedIn: React.FC<PopoverProps> = ({
       .then((result) => {
         registerCustomEndpointFromStorage(result);
         setUrls(
-          result[StorageKeys.API_ENDPOINT_KEY]
-            ? result[StorageKeys.API_ENDPOINT_KEY]
-            : DefaultBaseUrlKey
+          asString(result[StorageKeys.API_ENDPOINT_KEY]) || DefaultBaseUrlKey
         );
       })
       .catch(onStorageError);

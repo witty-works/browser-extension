@@ -38,6 +38,12 @@ import {useLog, logTypes} from '../shared/customHooks/useLog';
 import StateIndicatorIcon from '../shared/StateIndicatorIcons/IconController';
 import throttle from 'lodash.throttle';
 import {getDomainWithoutSubdomain, storeInLocalStorage} from '../shared/utils';
+import {
+  asBoolean,
+  asDomains,
+  asString,
+  asStringList,
+} from '../shared/storageValues';
 import renderNotificationToTop from '../Notifications/renderNotification';
 import {createHighlightHost, isHighlightHost} from './shadowHosts';
 
@@ -89,12 +95,10 @@ const ContentScriptApp: React.FC = () => {
     browser.storage.local
       .get(null)
       .then((result) => {
-        setAppID(result[StorageKeys.APP_ID]);
+        setAppID(asString(result[StorageKeys.APP_ID]));
         registerCustomEndpointFromStorage(result);
         setBaseUrls(
-          result[StorageKeys.API_ENDPOINT_KEY]
-            ? result[StorageKeys.API_ENDPOINT_KEY]
-            : DefaultBaseUrlKey
+          asString(result[StorageKeys.API_ENDPOINT_KEY]) || DefaultBaseUrlKey
         );
         // No credentials here: the background worker adds them to the API
         // requests it makes for this script (Background/apiProxy.ts).
@@ -112,16 +116,20 @@ const ContentScriptApp: React.FC = () => {
           ? (getActiveDocument().body.spellcheck = false) //needed here for linkedin, could be removed when we fix focusin issue
           : (getActiveDocument().body.spellcheck = true);
 
-        setPinNotificationStored(result[StorageKeys.PIN_NOTIFICATION_SHOWED]);
+        setPinNotificationStored(
+          asBoolean(result[StorageKeys.PIN_NOTIFICATION_SHOWED], false)
+        );
 
         //Define API requests config
         const domain = getDomainWithoutSubdomain(window.location.hostname);
-        const isHrFeatureDisabled =
-          result[StorageKeys.HR_FEATURES_DISABLED_DOMAINS]?.includes(domain);
+        const isHrFeatureDisabled = asStringList(
+          result[StorageKeys.HR_FEATURES_DISABLED_DOMAINS]
+        ).includes(domain);
         const requestConfig: RequestConfig = {
           addons: isHrFeatureDisabled ? [] : ['hr'],
-          disabled_categories:
-            (result[StorageKeys.DISABLED_CATEGORIES] as string[]) || [],
+          disabled_categories: asStringList(
+            result[StorageKeys.DISABLED_CATEGORIES]
+          ),
           // Spread rather than set individually: only fields the user actually
           // chose are stored, so the API's own default stands for the rest.
           ...((result[StorageKeys.LANGUAGE_FORMAT] as Record<string, string>) ||
@@ -400,10 +408,13 @@ const ContentScriptApp: React.FC = () => {
       .then((result) => {
         const addedInputsMap = new Map();
 
+        const organizationDomains = asDomains(
+          result[StorageKeys.ORGANIZATION_DOMAINS]
+        );
         const disabledDomains = [
-          ...(result[StorageKeys.DOMAINS]?.list || []),
-          ...((result[StorageKeys.ORGANIZATION_DOMAINS]?.type === 'deny' &&
-            result[StorageKeys.ORGANIZATION_DOMAINS]?.list) ||
+          ...(asDomains(result[StorageKeys.DOMAINS])?.list || []),
+          ...((organizationDomains?.type === 'deny' &&
+            organizationDomains.list) ||
             []), //could be something wrong here, what if its an allow list?
         ];
         const domain = getDomainWithoutSubdomain(window.location.hostname);

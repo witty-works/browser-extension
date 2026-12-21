@@ -15,6 +15,7 @@ import {
   registerCustomEndpointFromStorage,
   StorageKeys,
 } from '../../shared/constants';
+import {asString} from '../../shared/storageValues';
 
 interface domainDeactivatedProps {
   appId: string;
@@ -34,9 +35,7 @@ const PopupDomainDeactivated: React.FC<domainDeactivatedProps> = ({
       .then((result) => {
         registerCustomEndpointFromStorage(result);
         setBaseUrls(
-          result[StorageKeys.API_ENDPOINT_KEY]
-            ? result[StorageKeys.API_ENDPOINT_KEY]
-            : DefaultBaseUrlKey
+          asString(result[StorageKeys.API_ENDPOINT_KEY]) || DefaultBaseUrlKey
         );
       })
       .catch((error) => {

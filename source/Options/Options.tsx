@@ -42,6 +42,7 @@ import {
 } from '../shared/types';
 import {sendErrorToSentry} from '../shared/errorUtils';
 import './Options.scss';
+import {asString, isRecord} from '../shared/storageValues';
 
 /**
  * Options page: connection, customisation and category settings.
@@ -122,9 +123,12 @@ const Options: React.FC = () => {
         setMode(
           result[StorageKeys.AUTH_MODE] === 'apiKey' ? 'apiKey' : 'account'
         );
-        setApiKeyValue(result[StorageKeys.API_KEY]?.value || '');
+        const storedApiKey = result[StorageKeys.API_KEY];
+        setApiKeyValue(
+          isRecord(storedApiKey) ? asString(storedApiKey.value) : ''
+        );
         setCurrent(
-          (result[StorageKeys.API_ENDPOINT_KEY] as string) || DefaultBaseUrlKey
+          asString(result[StorageKeys.API_ENDPOINT_KEY]) || DefaultBaseUrlKey
         );
         setEndpointReady(true);
         setOrthography(result[StorageKeys.ORTHOGRAPHY] !== false);
