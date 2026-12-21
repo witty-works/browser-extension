@@ -6,6 +6,7 @@ import Dropdown from '../../shared/components/Dropdown/Dropdown';
 import defaultConfig from '../../witty.config.json';
 import {logTypes, useLog} from '../../shared/customHooks/useLog';
 import {sendErrorToSentry} from '../../shared/errorUtils';
+import {asStoredDelay} from '../../shared/storageValues';
 
 export interface OptionProp {
   key: string;
@@ -23,7 +24,7 @@ const DelaySelector: React.FC = () => {
 
   const handleDropdownChange = (value: string) => {
     browser.storage.local
-      .set({[StorageKeys.API_DELAY]: value})
+      .set({[StorageKeys.API_DELAY]: Number(value)})
       .then(() => {
         log(`Witty ${StorageKeys.API_DELAY} *${value}* correctly saved`);
       })
@@ -34,7 +35,9 @@ const DelaySelector: React.FC = () => {
     browser.storage.local
       .get(StorageKeys.API_DELAY)
       .then((result) => {
-        setDelay(result[StorageKeys.API_DELAY]);
+        setDelay(
+          asStoredDelay(result[StorageKeys.API_DELAY], defaultConfig.API_DELAY)
+        );
       })
       .catch(onError);
   }, []);

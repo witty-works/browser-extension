@@ -7,6 +7,7 @@ import {
   llmRequestOnOpen,
   needsRewrite,
   rephraseByHand,
+  asRephraseMode,
   rephraseModeOf,
   resolveAlternative,
   relocateAlert,
@@ -217,5 +218,19 @@ describe('an edit stays with its alert when the alert moves', () => {
     expect(resolveAlternative('Fachkraft', null, shifted)).toEqual(
       resolveAlternative('Fachkraft', null, alert)
     );
+  });
+});
+
+describe('a stored rephrase mode', () => {
+  it.each(['on_demand', 'on_open', 'never'])('reads %s', (mode) => {
+    expect(asRephraseMode(mode)).toBe(mode);
+  });
+
+  it.each([
+    ['a missing value', undefined],
+    ['an unknown value', 'always'],
+    ['a value of another type', {mode: 'never'}],
+  ])('asks on opening for %s', (_, stored) => {
+    expect(asRephraseMode(stored)).toBe('on_open');
   });
 });

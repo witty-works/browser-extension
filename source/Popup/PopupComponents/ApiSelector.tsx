@@ -6,6 +6,7 @@ import {BaseUrls, DefaultBaseUrlKey, StorageKeys} from '../../shared/constants';
 import {logTypes, useLog} from '../../shared/customHooks/useLog';
 import {sendErrorToSentry} from '../../shared/errorUtils';
 import {logOut, signOutThroughBackground} from '../../shared/utils';
+import {asString} from '../../shared/storageValues';
 
 const ApiSelector: React.FC = () => {
   const [dropdownOptions, setDropdownOptions] = useState<OptionProp[]>([]);
@@ -32,9 +33,10 @@ const ApiSelector: React.FC = () => {
     browser.storage.local
       .get(StorageKeys.API_ENDPOINT_KEY)
       .then((result) => {
-        if (result[StorageKeys.API_ENDPOINT_KEY])
-          setSelectedOption(result[StorageKeys.API_ENDPOINT_KEY]);
-        else setSelectedOption(DefaultBaseUrlKey as string);
+        setSelectedOption(
+          asString(result[StorageKeys.API_ENDPOINT_KEY]) ||
+            (DefaultBaseUrlKey as string)
+        );
       })
       .catch(onError);
   }, []);

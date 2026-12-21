@@ -11,6 +11,7 @@ import {CustomInputElement, FeatureFlags} from '../shared/types';
 import browser from 'webextension-polyfill';
 import {HelpLinks, StorageKeys} from '../shared/constants';
 import {useAnalytics} from '../shared/ApiServices/useAnalytics';
+import {asFeatureFlag} from '../shared/storageValues';
 
 interface NotificationProps {
   notificationType: string;
@@ -47,9 +48,12 @@ const Notification: React.FC<NotificationProps> = ({
       );
 
       setFeatureFlags({
-        teamInviteFlag: teamInviteFlag[StorageKeys.INVITE_TEAM_FEATURE_FLAG],
-        friendInviteFlag:
-          friendInviteFlag[StorageKeys.INVITE_FRIENDS_FEATURE_FLAG],
+        teamInviteFlag: asFeatureFlag(
+          teamInviteFlag[StorageKeys.INVITE_TEAM_FEATURE_FLAG]
+        ),
+        friendInviteFlag: asFeatureFlag(
+          friendInviteFlag[StorageKeys.INVITE_FRIENDS_FEATURE_FLAG]
+        ),
       });
     };
 

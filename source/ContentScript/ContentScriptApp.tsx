@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import browser from 'webextension-polyfill';
+import browser, {type Storage} from 'webextension-polyfill';
 
 import {CustomInputElement, RequestConfig} from '../shared/types';
 import {useStateRef} from '../shared/customHooks/useStateRef';
@@ -38,6 +38,14 @@ import {useLog, logTypes} from '../shared/customHooks/useLog';
 import StateIndicatorIcon from '../shared/StateIndicatorIcons/IconController';
 import throttle from 'lodash.throttle';
 import {getDomainWithoutSubdomain, storeInLocalStorage} from '../shared/utils';
+import {
+  asBoolean,
+  asDomains,
+  asString,
+  asStringList,
+  asStringRecord,
+  isOrgLocked,
+} from '../shared/storageValues';
 import renderNotificationToTop from '../Notifications/renderNotification';
 import {createHighlightHost, isHighlightHost} from './shadowHosts';
 
@@ -89,12 +97,10 @@ const ContentScriptApp: React.FC = () => {
     browser.storage.local
       .get(null)
       .then((result) => {
-        setAppID(result[StorageKeys.APP_ID]);
+        setAppID(asString(result[StorageKeys.APP_ID]));
         registerCustomEndpointFromStorage(result);
         setBaseUrls(
-          result[StorageKeys.API_ENDPOINT_KEY]
-            ? result[StorageKeys.API_ENDPOINT_KEY]
-            : DefaultBaseUrlKey
+          asString(result[StorageKeys.API_ENDPOINT_KEY]) || DefaultBaseUrlKey
         );
         // No credentials here: the background worker adds them to the API
         // requests it makes for this script (Background/apiProxy.ts).
@@ -112,20 +118,23 @@ const ContentScriptApp: React.FC = () => {
           ? (getActiveDocument().body.spellcheck = false) //needed here for linkedin, could be removed when we fix focusin issue
           : (getActiveDocument().body.spellcheck = true);
 
-        setPinNotificationStored(result[StorageKeys.PIN_NOTIFICATION_SHOWED]);
+        setPinNotificationStored(
+          asBoolean(result[StorageKeys.PIN_NOTIFICATION_SHOWED], false)
+        );
 
         //Define API requests config
         const domain = getDomainWithoutSubdomain(window.location.hostname);
-        const isHrFeatureDisabled =
-          result[StorageKeys.HR_FEATURES_DISABLED_DOMAINS]?.includes(domain);
+        const isHrFeatureDisabled = asStringList(
+          result[StorageKeys.HR_FEATURES_DISABLED_DOMAINS]
+        ).includes(domain);
         const requestConfig: RequestConfig = {
           addons: isHrFeatureDisabled ? [] : ['hr'],
-          disabled_categories:
-            (result[StorageKeys.DISABLED_CATEGORIES] as string[]) || [],
+          disabled_categories: asStringList(
+            result[StorageKeys.DISABLED_CATEGORIES]
+          ),
           // Spread rather than set individually: only fields the user actually
           // chose are stored, so the API's own default stands for the rest.
-          ...((result[StorageKeys.LANGUAGE_FORMAT] as Record<string, string>) ||
-            {}),
+          ...asStringRecord(result[StorageKeys.LANGUAGE_FORMAT]),
         };
         setReqConfig(requestConfig);
 
@@ -217,42 +226,41 @@ const ContentScriptApp: React.FC = () => {
     }
   };
 
-  //TODO specify changes type
   //TODO review all cases
-  const storageChange = useCallback((changes: any) => {
-    // TODO fix this changes: any ^
-    const changedItems = Object.keys(changes);
-
-    for (const item of changedItems) {
-      switch (item) {
-        case StorageKeys.API_ENDPOINT_KEY:
-          // The custom endpoint has to be registered from storage before its
-          // key resolves. Credentials stay with the background worker.
-          setBaseUrls(changes[item].newValue);
-          browser.storage.local
-            .get(null)
-            .then((result) => {
-              registerCustomEndpointFromStorage(result);
-              setBaseUrls(
-                (result[StorageKeys.API_ENDPOINT_KEY] as string) ||
-                  DefaultBaseUrlKey
-              );
-            })
-            .catch((error: unknown) => sendErrorToSentry(error));
-          break;
-        case StorageKeys.HR_FEATURES_DISABLED_DOMAINS:
-          setReqConfig({
-            ...reqConfigRef.current,
-            addons: changes[item].newValue.includes(
-              getDomainWithoutSubdomain(window.location.hostname)
-            )
-              ? reqConfigRef.current.addons.filter((addon) => addon !== 'hr')
-              : [...reqConfigRef.current.addons, 'hr'],
-          });
-          break;
+  const storageChange = useCallback(
+    (changes: Record<string, Storage.StorageChange>) => {
+      for (const [item, change] of Object.entries(changes)) {
+        switch (item) {
+          case StorageKeys.API_ENDPOINT_KEY:
+            // The custom endpoint has to be registered from storage before its
+            // key resolves. Credentials stay with the background worker.
+            setBaseUrls(asString(change.newValue) || DefaultBaseUrlKey);
+            browser.storage.local
+              .get(null)
+              .then((result) => {
+                registerCustomEndpointFromStorage(result);
+                setBaseUrls(
+                  asString(result[StorageKeys.API_ENDPOINT_KEY]) ||
+                    DefaultBaseUrlKey
+                );
+              })
+              .catch((error: unknown) => sendErrorToSentry(error));
+            break;
+          case StorageKeys.HR_FEATURES_DISABLED_DOMAINS:
+            setReqConfig({
+              ...reqConfigRef.current,
+              addons: asStringList(change.newValue).includes(
+                getDomainWithoutSubdomain(window.location.hostname)
+              )
+                ? reqConfigRef.current.addons.filter((addon) => addon !== 'hr')
+                : [...reqConfigRef.current.addons, 'hr'],
+            });
+            break;
+        }
       }
-    }
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
     setRequestConfig(reqConfig);
@@ -400,14 +408,14 @@ const ContentScriptApp: React.FC = () => {
       .then((result) => {
         const addedInputsMap = new Map();
 
-        const disabledDomains = [
-          ...(result[StorageKeys.DOMAINS]?.list || []),
-          ...((result[StorageKeys.ORGANIZATION_DOMAINS]?.type === 'deny' &&
-            result[StorageKeys.ORGANIZATION_DOMAINS]?.list) ||
-            []), //could be something wrong here, what if its an allow list?
-        ];
         const domain = getDomainWithoutSubdomain(window.location.hostname);
-        if (!disabledDomains.includes(domain)) {
+        const isDisabled =
+          asStringList(result[StorageKeys.DOMAINS]).includes(domain) ||
+          isOrgLocked(
+            asDomains(result[StorageKeys.ORGANIZATION_DOMAINS]),
+            domain
+          );
+        if (!isDisabled) {
           //> 1 prevents issues when starting with empty doc
           if (isGoogleDocs() && inputsRef.current.length > 1) {
             //remove any input that does not contain <g> as a child

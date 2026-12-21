@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import browser from 'webextension-polyfill';
+import browser, {type Storage} from 'webextension-polyfill';
 import {useTranslation} from 'react-i18next';
 import {
   StorageKeys,
@@ -22,6 +22,7 @@ import Star from '../../assets/icons/popup/star.svg';
 import {logTypes, useLog} from '../../shared/customHooks/useLog';
 import {sendErrorToSentry} from '../../shared/errorUtils';
 import {addBadge} from '../../shared/utils';
+import {asString} from '../../shared/storageValues';
 
 interface PopupLoginProps {
   /** Right after a sign-out: the sign-out button is gone, so focus moves
@@ -55,9 +56,7 @@ const PopupLogin: React.FC<PopupLoginProps> = ({focusSignIn = false}) => {
       .then((result) => {
         registerCustomEndpointFromStorage(result);
         setUrls(
-          result[StorageKeys.API_ENDPOINT_KEY]
-            ? result[StorageKeys.API_ENDPOINT_KEY]
-            : DefaultBaseUrlKey
+          asString(result[StorageKeys.API_ENDPOINT_KEY]) || DefaultBaseUrlKey
         );
       })
       .catch(onStorageError);
@@ -72,12 +71,10 @@ const PopupLogin: React.FC<PopupLoginProps> = ({focusSignIn = false}) => {
     setBaseUrls(urls);
   }, [urls]);
 
-  const storageChange = (changes: any) => {
-    const changedItems = Object.keys(changes);
-    for (const item of changedItems) {
-      if (item === StorageKeys.API_ENDPOINT_KEY) {
-        setUrls(changes[item].newValue);
-      }
+  const storageChange = (changes: Record<string, Storage.StorageChange>) => {
+    const endpointChange = changes[StorageKeys.API_ENDPOINT_KEY];
+    if (endpointChange) {
+      setUrls(asString(endpointChange.newValue) || DefaultBaseUrlKey);
     }
   };
 

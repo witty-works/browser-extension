@@ -32,6 +32,7 @@ import {IAuthResponse} from './types';
 import {getActiveDocument} from './activeDocument';
 import {getStorage} from './platform/storage';
 import {rephraseModeOf} from './alerts';
+import {asString} from './storageValues';
 
 // Moved out so they can be used without the extension APIs; re-exported for
 // existing importers.
@@ -644,9 +645,8 @@ export const makeAuthRequest = () => {
     .local.get(null)
     .then(async (result) => {
       registerCustomEndpointFromStorage(result);
-      const urls = result[StorageKeys.API_ENDPOINT_KEY]
-        ? result[StorageKeys.API_ENDPOINT_KEY]
-        : DefaultBaseUrlKey;
+      const urls =
+        asString(result[StorageKeys.API_ENDPOINT_KEY]) || DefaultBaseUrlKey;
       // A stored key that names no endpoint (one from an earlier build, or a
       // custom endpoint that is gone) must not fall back to the default here:
       // the stored token or API key belongs to that other endpoint. The

@@ -84,10 +84,12 @@ import {useLLMAlternativesCache} from '../shared/ApiServices/useLLMAlternativesC
 import {MessageTypes} from '../shared/messages';
 import {useAnalytics} from '../shared/ApiServices/useAnalytics';
 import {
+  asRephraseMode,
   type LLMRephraseMode,
   REMOVE_ALTERNATIVE,
   resolveAlternative,
 } from '../shared/alerts';
+import {asInviteFlag, asNumber, asStringList} from '../shared/storageValues';
 
 const Input: React.FC<{
   element: CustomInputElement;
@@ -249,9 +251,10 @@ const Input: React.FC<{
         elementSpellcheckRef.current = !!result[StorageKeys.ORTHOGRAPHY];
         const domain = getDomainWithoutSubdomain(window.location.hostname);
         domain &&
-          result[StorageKeys.HR_FEATURES_DISABLED_DOMAINS] &&
           setHrFeatureDisabled(
-            result[StorageKeys.HR_FEATURES_DISABLED_DOMAINS].includes(domain)
+            asStringList(
+              result[StorageKeys.HR_FEATURES_DISABLED_DOMAINS]
+            ).includes(domain)
           );
       })
       .catch((error: unknown) => {
@@ -828,7 +831,9 @@ const Input: React.FC<{
           !!result[StorageKeys.LLM_ALTERNATIVES] &&
             !!defaultConfig.REPHRASE_ENABLED
         );
-        setLlmRephraseMode(result[StorageKeys.LLM_REPHRASE_MODE] ?? 'on_open');
+        setLlmRephraseMode(
+          asRephraseMode(result[StorageKeys.LLM_REPHRASE_MODE])
+        );
         setDashboardAvailable(isDashboardAvailable(result));
       })
       .catch((error) => sendErrorToSentry(error));
@@ -853,11 +858,16 @@ const Input: React.FC<{
     browser.storage.local
       .get(null)
       .then((result) => {
-        const {
-          [StorageKeys.NUMBER_OF_ALTERNATIVES_ACCEPTED]: alternativesAccepted,
-          [StorageKeys.INVITE_TEAM_FEATURE_FLAG]: teamInviteFlag,
-          [StorageKeys.INVITE_FRIENDS_FEATURE_FLAG]: friendInviteFlag,
-        } = result;
+        const alternativesAccepted = asNumber(
+          result[StorageKeys.NUMBER_OF_ALTERNATIVES_ACCEPTED],
+          0
+        );
+        const teamInviteFlag = asInviteFlag(
+          result[StorageKeys.INVITE_TEAM_FEATURE_FLAG]
+        );
+        const friendInviteFlag = asInviteFlag(
+          result[StorageKeys.INVITE_FRIENDS_FEATURE_FLAG]
+        );
 
         // The 'salesDemo' prompt ("book a demo") went with the rest of the
         // upselling, and the /demo page it linked to no longer exists.
@@ -884,7 +894,7 @@ const Input: React.FC<{
         }
         storeInLocalStorage(
           StorageKeys.NUMBER_OF_ALTERNATIVES_ACCEPTED,
-          alternativesAccepted ? alternativesAccepted + 1 : 1
+          alternativesAccepted + 1
         );
       })
       .catch((error) => {
