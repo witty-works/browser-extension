@@ -48,6 +48,7 @@ import PopupHeaderNotification from '../PopupComponents/PopupHeaderNotification'
 import {useAuthEndpoint} from '../../shared/ApiServices/useAuthEndpoint';
 import {readAccessToken} from '../../shared/tokenStore';
 import {MessageTypes, SignOutMessage} from '../../shared/messages';
+import {asNumber, asString, asStringList} from '../../shared/storageValues';
 
 interface PopupProps {
   appId: string;
@@ -96,37 +97,41 @@ const Popup: React.FC<PopupProps> = ({appId, domain, isLocked}: PopupProps) => {
         setApiKey(apiKeyFromStorage(result));
         setDashboardAvailable(isDashboardAvailable(result));
         setBaseUrls(
-          result[StorageKeys.API_ENDPOINT_KEY]
-            ? result[StorageKeys.API_ENDPOINT_KEY]
-            : DefaultBaseUrlKey
+          asString(result[StorageKeys.API_ENDPOINT_KEY]) || DefaultBaseUrlKey
         );
         // The access token lives in storage.session now, so it is not part of
         // this storage.local snapshot.
         readAccessToken().then(setAccessToken).catch(onStorageError);
 
-        setIFrameDomains(result[StorageKeys.IFRAME_DOMAINS] || []);
+        setIFrameDomains(asStringList(result[StorageKeys.IFRAME_DOMAINS]));
+        const domainsDisabledLocally = asStringList(
+          result[StorageKeys.DOMAINS]
+        );
+        const hrFeaturesDisabled = asStringList(
+          result[StorageKeys.HR_FEATURES_DISABLED_DOMAINS]
+        );
+        const numberOfNotifications = asNumber(
+          result[StorageKeys.NUMBER_OF_NOTIFICATIONS],
+          0
+        );
         setEnabled({
           enabled:
             !defaultConfig.DISABLED_SITES.includes(domain) &&
             isSignedInResult(result) &&
-            !result[StorageKeys.DOMAINS].includes(domain) &&
+            !domainsDisabledLocally.includes(domain) &&
             !isLocked,
           updateDashboard: false,
         });
 
-        if (result[StorageKeys.NUMBER_OF_NOTIFICATIONS] > 0) {
-          addNotificationBadge(result[StorageKeys.NUMBER_OF_NOTIFICATIONS]);
-          setNumberOfNotifications(result[StorageKeys.NUMBER_OF_NOTIFICATIONS]);
+        if (numberOfNotifications > 0) {
+          addNotificationBadge(numberOfNotifications);
+          setNumberOfNotifications(numberOfNotifications);
         }
 
-        setInitialDomainsDisabledLocally(result[StorageKeys.DOMAINS] || []);
-        setTeamName(result[StorageKeys.TEAM_NAME]);
-        setHrFeaturesDisabledDomains(
-          result[StorageKeys.HR_FEATURES_DISABLED_DOMAINS] || []
-        );
-        if (
-          result[StorageKeys.HR_FEATURES_DISABLED_DOMAINS]?.includes(domain)
-        ) {
+        setInitialDomainsDisabledLocally(domainsDisabledLocally);
+        setTeamName(asString(result[StorageKeys.TEAM_NAME]));
+        setHrFeaturesDisabledDomains(hrFeaturesDisabled);
+        if (hrFeaturesDisabled.includes(domain)) {
           setHrFeatures(false);
         }
       })
@@ -277,9 +282,11 @@ const Popup: React.FC<PopupProps> = ({appId, domain, isLocked}: PopupProps) => {
       if (isTokenRefused(response.status)) {
         setUpdatingDashboardFailed(true);
         setEnabled({enabled: !enabled.enabled, updateDashboard: false});
-        browser.alarms.create('resetUpdatingDashboardFailedAlarm', {
-          delayInMinutes: 3 / 60,
-        }); // 3000 ms in minutes
+        browser.alarms
+          .create('resetUpdatingDashboardFailedAlarm', {
+            delayInMinutes: 3 / 60, // 3000 ms in minutes
+          })
+          .catch(onStorageError);
         browser.alarms.onAlarm.addListener((alarm) => {
           if (alarm.name === 'resetUpdatingDashboardFailedAlarm') {
             setUpdatingDashboardFailed(false);

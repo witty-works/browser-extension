@@ -1,4 +1,4 @@
-import browser, {Tabs} from 'webextension-polyfill';
+import browser, {type Runtime, Tabs} from 'webextension-polyfill';
 import * as Sentry from '@sentry/react';
 import {
   SENTRY_PRIVACY_OPTIONS,
@@ -54,6 +54,7 @@ import {
   sanitizeStoredEndpointOnChange,
 } from '../shared/storedEndpoint';
 import {webextensionStorage} from '../shared/platform/webextensionStorage';
+import {asStringList} from '../shared/storageValues';
 
 registerStorage(webextensionStorage);
 
@@ -128,54 +129,56 @@ const handleSignIn = async (register: boolean): Promise<SignInResult> => {
 };
 
 const addMessageListener = () => {
-  browser.runtime.onMessage.addListener((message: unknown, sender) => {
-    // `onMessage` is also reachable from other extensions. Only act on messages
-    // originating from our own pages and content scripts.
-    if (sender.id !== browser.runtime.id || !isWittyMessage(message)) {
+  browser.runtime.onMessage.addListener(
+    (message: unknown, sender: Runtime.MessageSender) => {
+      // `onMessage` is also reachable from other extensions. Only act on messages
+      // originating from our own pages and content scripts.
+      if (sender.id !== browser.runtime.id || !isWittyMessage(message)) {
+        return undefined;
+      }
+
+      if (message.type === MessageTypes.SIGN_IN) {
+        // Returning the promise keeps the message channel open until the flow
+        // settles, which can be minutes if the user takes their time logging in.
+        return handleSignIn(message.register);
+      }
+
+      if (message.type === MessageTypes.API_REQUEST) {
+        return proxyApiRequest(message, sender);
+      }
+
+      if (message.type === MessageTypes.API_CANCEL) {
+        // Answered, so the sender's promise settles rather than rejecting.
+        return Promise.resolve(cancelApiRequest(message, sender));
+      }
+
+      // Signing out and refreshing are for the extension's pages: a content
+      // script, which runs inside any web page, has no reason to ask.
+      const fromExtensionPage = isFromExtensionPage(
+        sender,
+        browser.runtime.getURL('')
+      );
+
+      if (message.type === MessageTypes.REFRESH_TOKEN) {
+        if (!fromExtensionPage) return undefined;
+        return getNewAccessToken(message.failedToken);
+      }
+
+      if (message.type === MessageTypes.SIGN_OUT) {
+        if (!fromExtensionPage) return undefined;
+        // Revoke on the dashboard first, while the token is still stored; it
+        // resolves whether or not that worked, and the local tokens go anyway.
+        // A refresh under way finishes first, so the token revoked is the
+        // current one and no refreshed pair is left behind.
+        return refreshSettled()
+          .then(revokeStoredTokens)
+          .then(logOut)
+          .then(() => ({status: 'success'}) as SignInResult);
+      }
+
       return undefined;
     }
-
-    if (message.type === MessageTypes.SIGN_IN) {
-      // Returning the promise keeps the message channel open until the flow
-      // settles, which can be minutes if the user takes their time logging in.
-      return handleSignIn(message.register);
-    }
-
-    if (message.type === MessageTypes.API_REQUEST) {
-      return proxyApiRequest(message, sender);
-    }
-
-    if (message.type === MessageTypes.API_CANCEL) {
-      // Answered, so the sender's promise settles rather than rejecting.
-      return Promise.resolve(cancelApiRequest(message, sender));
-    }
-
-    // Signing out and refreshing are for the extension's pages: a content
-    // script, which runs inside any web page, has no reason to ask.
-    const fromExtensionPage = isFromExtensionPage(
-      sender,
-      browser.runtime.getURL('')
-    );
-
-    if (message.type === MessageTypes.REFRESH_TOKEN) {
-      if (!fromExtensionPage) return undefined;
-      return getNewAccessToken(message.failedToken);
-    }
-
-    if (message.type === MessageTypes.SIGN_OUT) {
-      if (!fromExtensionPage) return undefined;
-      // Revoke on the dashboard first, while the token is still stored; it
-      // resolves whether or not that worked, and the local tokens go anyway.
-      // A refresh under way finishes first, so the token revoked is the
-      // current one and no refreshed pair is left behind.
-      return refreshSettled()
-        .then(revokeStoredTokens)
-        .then(logOut)
-        .then(() => ({status: 'success'}) as SignInResult);
-    }
-
-    return undefined;
-  });
+  );
 };
 
 const addEventListeners = () => {
@@ -384,7 +387,7 @@ const setInLocalStorage = (key: string, value: DefaultConfigValue): void => {
   browser.storage.local
     .get()
     .then((result) => {
-      const savedValue: DefaultConfigValue = result[key];
+      const savedValue = result[key];
       const appId = result[StorageKeys.APP_ID];
       if (!savedValue || savedValue == appId || DEV_ENV) {
         const valueToSave = isFunction(value as Function)
@@ -435,23 +438,19 @@ const scanTabsToSetIframeDomains = () => {
             ),
         })
         .then((result) => {
-          const iframes = result[0]?.result;
-          if (iframes) {
-            const iframeDomains = iframes
-              .filter((iframe: string) => iframe !== '')
-              .map((iframe: string) => {
-                try {
-                  const url = new URL(iframe);
-                  return getDomainWithoutSubdomain(url.hostname);
-                } catch (e) {
-                  console.error('Invalid URL provided:', iframe, e);
-                  return null;
-                }
-              });
-            storeInLocalStorage(StorageKeys.IFRAME_DOMAINS, iframeDomains);
-          } else {
-            storeInLocalStorage(StorageKeys.IFRAME_DOMAINS, []);
-          }
+          // No result, or not a list of strings: no iframe domains.
+          const iframeDomains = asStringList(result[0]?.result)
+            .filter((iframe) => iframe !== '')
+            .map((iframe) => {
+              try {
+                const url = new URL(iframe);
+                return getDomainWithoutSubdomain(url.hostname);
+              } catch (e) {
+                console.error('Invalid URL provided:', iframe, e);
+                return null;
+              }
+            });
+          storeInLocalStorage(StorageKeys.IFRAME_DOMAINS, iframeDomains);
         })
         .catch((error) => {
           sendErrorToSentry(error);
