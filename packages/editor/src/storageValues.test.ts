@@ -6,6 +6,7 @@ import {
   asFeatureFlag,
   asInviteFlag,
   asNumber,
+  asStoredDelay,
   asString,
   asStringList,
   isOrgLocked,
@@ -40,6 +41,25 @@ describe('a stored number', () => {
     expect(asNumber(Number.NaN, 7)).toBe(7);
     expect(asNumber(Number.POSITIVE_INFINITY, 7)).toBe(7);
     expect(asNumber(undefined, 7)).toBe(7);
+  });
+});
+
+describe('a stored delay', () => {
+  it('reads a number', () => {
+    expect(asStoredDelay(500, 2000)).toBe(500);
+    expect(asStoredDelay(0, 2000)).toBe(0);
+  });
+
+  it('reads the numeric text earlier versions stored', () => {
+    expect(asStoredDelay('500', 2000)).toBe(500);
+    expect(asStoredDelay('0', 2000)).toBe(0);
+  });
+
+  it('becomes the default for other text, a negative number or nothing', () => {
+    expect(asStoredDelay('', 2000)).toBe(2000);
+    expect(asStoredDelay('soon', 2000)).toBe(2000);
+    expect(asStoredDelay(-1, 2000)).toBe(2000);
+    expect(asStoredDelay(undefined, 2000)).toBe(2000);
   });
 });
 

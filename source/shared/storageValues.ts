@@ -16,6 +16,19 @@ export const asString = (value: unknown, fallback = ''): string =>
 export const asNumber = (value: unknown, fallback: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 
+/**
+ * The check delay in milliseconds. Earlier versions stored the dropdown's text
+ * ("500"), so numeric text is read as well; anything else, or a negative
+ * number, gives the default.
+ */
+export const asStoredDelay = (value: unknown, fallback: number): number => {
+  const delay =
+    typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return typeof delay === 'number' && Number.isFinite(delay) && delay >= 0
+    ? delay
+    : fallback;
+};
+
 export const asBoolean = (value: unknown, fallback: boolean): boolean =>
   typeof value === 'boolean' ? value : fallback;
 
