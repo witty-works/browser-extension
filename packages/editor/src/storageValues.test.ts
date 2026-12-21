@@ -9,6 +9,7 @@ import {
   asStoredDelay,
   asString,
   asStringList,
+  asStringRecord,
   isOrgLocked,
   isRecord,
 } from '@witty/core/storageValues';
@@ -201,5 +202,19 @@ describe('a stored notification flag', () => {
   it('is null when it is no object', () => {
     expect(asFeatureFlag(undefined)).toBeNull();
     expect(asFeatureFlag('on')).toBeNull();
+  });
+});
+
+describe('a stored map of texts', () => {
+  it('keeps the entries whose value is text', () => {
+    expect(
+      asStringRecord({gender: 'colon', role: 3, pair: null, plural: 'x'})
+    ).toEqual({gender: 'colon', plural: 'x'});
+  });
+
+  it('is empty when it is no object', () => {
+    expect(asStringRecord(['colon'])).toEqual({});
+    expect(asStringRecord('colon')).toEqual({});
+    expect(asStringRecord(undefined)).toEqual({});
   });
 });

@@ -38,6 +38,16 @@ export const asStringList = (value: unknown): string[] =>
     ? value.filter((entry): entry is string => typeof entry === 'string')
     : [];
 
+/** The entries of a stored object whose value is text; empty for anything else. */
+export const asStringRecord = (value: unknown): Record<string, string> =>
+  isRecord(value)
+    ? Object.fromEntries(
+        Object.entries(value).filter(
+          (entry): entry is [string, string] => typeof entry[1] === 'string'
+        )
+      )
+    : {};
+
 /**
  * A stored `{type, list}` domain list, or undefined without a type. A type
  * without a list gets an empty one, so a malformed allow list locks every

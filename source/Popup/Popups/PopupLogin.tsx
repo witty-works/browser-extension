@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import browser from 'webextension-polyfill';
+import browser, {type Storage} from 'webextension-polyfill';
 import {useTranslation} from 'react-i18next';
 import {
   StorageKeys,
@@ -71,12 +71,10 @@ const PopupLogin: React.FC<PopupLoginProps> = ({focusSignIn = false}) => {
     setBaseUrls(urls);
   }, [urls]);
 
-  const storageChange = (changes: any) => {
-    const changedItems = Object.keys(changes);
-    for (const item of changedItems) {
-      if (item === StorageKeys.API_ENDPOINT_KEY) {
-        setUrls(changes[item].newValue);
-      }
+  const storageChange = (changes: Record<string, Storage.StorageChange>) => {
+    const endpointChange = changes[StorageKeys.API_ENDPOINT_KEY];
+    if (endpointChange) {
+      setUrls(asString(endpointChange.newValue) || DefaultBaseUrlKey);
     }
   };
 

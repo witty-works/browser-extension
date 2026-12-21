@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import browser from 'webextension-polyfill';
+import browser, {type Storage} from 'webextension-polyfill';
 
 import {CustomInputElement, RequestConfig} from '../shared/types';
 import {useStateRef} from '../shared/customHooks/useStateRef';
@@ -43,6 +43,7 @@ import {
   asDomains,
   asString,
   asStringList,
+  asStringRecord,
   isOrgLocked,
 } from '../shared/storageValues';
 import renderNotificationToTop from '../Notifications/renderNotification';
@@ -133,8 +134,7 @@ const ContentScriptApp: React.FC = () => {
           ),
           // Spread rather than set individually: only fields the user actually
           // chose are stored, so the API's own default stands for the rest.
-          ...((result[StorageKeys.LANGUAGE_FORMAT] as Record<string, string>) ||
-            {}),
+          ...asStringRecord(result[StorageKeys.LANGUAGE_FORMAT]),
         };
         setReqConfig(requestConfig);
 
@@ -226,42 +226,41 @@ const ContentScriptApp: React.FC = () => {
     }
   };
 
-  //TODO specify changes type
   //TODO review all cases
-  const storageChange = useCallback((changes: any) => {
-    // TODO fix this changes: any ^
-    const changedItems = Object.keys(changes);
-
-    for (const item of changedItems) {
-      switch (item) {
-        case StorageKeys.API_ENDPOINT_KEY:
-          // The custom endpoint has to be registered from storage before its
-          // key resolves. Credentials stay with the background worker.
-          setBaseUrls(changes[item].newValue);
-          browser.storage.local
-            .get(null)
-            .then((result) => {
-              registerCustomEndpointFromStorage(result);
-              setBaseUrls(
-                (result[StorageKeys.API_ENDPOINT_KEY] as string) ||
-                  DefaultBaseUrlKey
-              );
-            })
-            .catch((error: unknown) => sendErrorToSentry(error));
-          break;
-        case StorageKeys.HR_FEATURES_DISABLED_DOMAINS:
-          setReqConfig({
-            ...reqConfigRef.current,
-            addons: changes[item].newValue.includes(
-              getDomainWithoutSubdomain(window.location.hostname)
-            )
-              ? reqConfigRef.current.addons.filter((addon) => addon !== 'hr')
-              : [...reqConfigRef.current.addons, 'hr'],
-          });
-          break;
+  const storageChange = useCallback(
+    (changes: Record<string, Storage.StorageChange>) => {
+      for (const [item, change] of Object.entries(changes)) {
+        switch (item) {
+          case StorageKeys.API_ENDPOINT_KEY:
+            // The custom endpoint has to be registered from storage before its
+            // key resolves. Credentials stay with the background worker.
+            setBaseUrls(asString(change.newValue) || DefaultBaseUrlKey);
+            browser.storage.local
+              .get(null)
+              .then((result) => {
+                registerCustomEndpointFromStorage(result);
+                setBaseUrls(
+                  asString(result[StorageKeys.API_ENDPOINT_KEY]) ||
+                    DefaultBaseUrlKey
+                );
+              })
+              .catch((error: unknown) => sendErrorToSentry(error));
+            break;
+          case StorageKeys.HR_FEATURES_DISABLED_DOMAINS:
+            setReqConfig({
+              ...reqConfigRef.current,
+              addons: asStringList(change.newValue).includes(
+                getDomainWithoutSubdomain(window.location.hostname)
+              )
+                ? reqConfigRef.current.addons.filter((addon) => addon !== 'hr')
+                : [...reqConfigRef.current.addons, 'hr'],
+            });
+            break;
+        }
       }
-    }
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
     setRequestConfig(reqConfig);
