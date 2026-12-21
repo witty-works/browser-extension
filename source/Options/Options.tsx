@@ -42,7 +42,12 @@ import {
 } from '../shared/types';
 import {sendErrorToSentry} from '../shared/errorUtils';
 import './Options.scss';
-import {asString, isRecord} from '../shared/storageValues';
+import {
+  asString,
+  asStringList,
+  asStringRecord,
+  isRecord,
+} from '../shared/storageValues';
 
 /**
  * Options page: connection, customisation and category settings.
@@ -110,7 +115,7 @@ const Options: React.FC = () => {
         // BASE_URL_API is empty and the request is silently skipped.
         registerCustomEndpointFromStorage(result);
         setBaseUrls(
-          (result[StorageKeys.API_ENDPOINT_KEY] as string) || DefaultBaseUrlKey
+          asString(result[StorageKeys.API_ENDPOINT_KEY]) || DefaultBaseUrlKey
         );
 
         const stored = result[StorageKeys.CUSTOM_ENDPOINT] as
@@ -135,11 +140,9 @@ const Options: React.FC = () => {
         setLlmAlternatives(!!result[StorageKeys.LLM_ALTERNATIVES]);
         setConfirmChecking(confirmBeforeChecking(result));
         setDisabledCategories(
-          (result[StorageKeys.DISABLED_CATEGORIES] as string[]) || []
+          asStringList(result[StorageKeys.DISABLED_CATEGORIES])
         );
-        setLanguageFormat(
-          (result[StorageKeys.LANGUAGE_FORMAT] as Record<string, string>) || {}
-        );
+        setLanguageFormat(asStringRecord(result[StorageKeys.LANGUAGE_FORMAT]));
       })
       .catch(sendErrorToSentry);
   }, []);
